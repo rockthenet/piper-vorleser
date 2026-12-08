@@ -12,6 +12,7 @@ from audio import AudioPlayer
 from config import ConfigStore, Settings
 from gui import GuiManager
 from hotkeys import HotkeyManager
+from hotkeys_win import GlobalHotkeyManager
 from language import detect_language
 from paths import models_dir
 from selection import capture_selection
@@ -42,13 +43,30 @@ class AppController:
 
     def start(self) -> None:
         self.gui = GuiManager(self)
-        self.hotkeys = HotkeyManager(
+
+        # Systemweiter Hotkey zuerst: wird vom OS konsumiert, bevor ihn die
+        # Ziel-App (z. B. OpenCode) verarbeiten und die Markierung verlieren kann.
+        global_hotkeys = GlobalHotkeyManager(
             self.settings.hotkey,
             self.settings.stop_hotkey,
             on_primary=self.read_selection,
             on_stop=self.stop,
         )
-        self.hotkeys.start()
+        global_hotkeys.start()
+        if global_hotkeys.available:
+            self.hotkeys = global_hotkeys
+            log.info("Hotkey-Verarbeitung: Windows RegisterHotKey")
+        else:
+            global_hotkeys.stop()
+            self.hotkeys = HotkeyManager(
+                self.settings.hotkey,
+                self.settings.stop_hotkey,
+                on_primary=self.read_selection,
+                on_stop=self.stop,
+            )
+            self.hotkeys.start()
+            log.info("Hotkey-Verarbeitung: pynput-Fallback")
+
         threading.Thread(target=self._bootstrap, name="bootstrap", daemon=True).start()
         log.info("Piper Vorleser gestartet")
 

@@ -93,9 +93,15 @@ In `%APPDATA%\PiperTray\config.json` (oder ueber das Fenster):
 | `clipboard_delay` | `0.15` | Wartezeit nach dem simulierten Strg+C |
 | `max_chars` | `4000` | Maximale Zeichen pro Aufruf |
 
-Hotkey-Schreibweise: `alt+r`, `ctrl+shift+r`, `f9`, `esc`. Vorlesen loest beim
-**Loslassen** der Kombination aus, Stopp beim Druecken. Der zweite Druck auf
-den Primaer-Hotkey stoppt.
+Hotkey-Schreibweise: `alt+r`, `ctrl+shift+r`, `f9`, `esc`. Der Hotkey wird
+ueber die Windows-API `RegisterHotKey` **systemweit** registriert. Das bedeutet:
+Das Betriebssystem fängt ihn ab, bevor ihn die aktive Anwendung sieht. Selbst
+wenn OpenCode `Alt+R` intern anders verwenden wuerde, geht die Markierung
+dadurch nicht verloren. Falls die Registrierung scheitert (Hotkey von einem
+anderen Programm belegt), greift automatisch der pynput-Fallback.
+
+Vorlesen loest beim **Loslassen** der Kombination aus, Stopp beim Druecken.
+Der zweite Druck auf den Primaer-Hotkey stoppt.
 
 ## Exe bauen
 
