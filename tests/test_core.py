@@ -99,7 +99,7 @@ class TestHotkeys(unittest.TestCase):
         self.assertEqual(parse_combo("ctrl+shift+f9"), frozenset({"ctrl", "shift", "f9"}))
         self.assertEqual(parse_combo("escape"), frozenset({"esc"}))
 
-    def test_trigger_on_press(self) -> None:
+    def test_trigger_on_release(self) -> None:
         try:
             from pynput.keyboard import Key, KeyCode
 
@@ -114,27 +114,25 @@ class TestHotkeys(unittest.TestCase):
             on_primary=lambda: events.append("read"),
             on_stop=lambda: events.append("stop"),
         )
-        # Der Hotkey feuert beim Druecken – nicht erst beim Loslassen.
+        # Der Primär-Hotkey feuert erst, wenn alle Tasten wieder los sind.
+        # Sonst wäre beim simulierten Strg+C noch Alt gedrueckt.
         manager._on_press(Key.alt_l)
         manager._on_press(KeyCode(char="r"))
-        self.assertEqual(events, ["read"])
+        self.assertEqual(events, [])
         manager._on_release(KeyCode(char="r"))
+        self.assertEqual(events, [])
         manager._on_release(Key.alt_l)
         self.assertEqual(events, ["read"])
 
         # Tastenauto-Wiederholung waehrend des Haltens darf nicht erneut feuern.
-        manager._on_press(KeyCode(char="r"))
-        self.assertEqual(events, ["read"])
-        manager._on_release(KeyCode(char="r"))
-        manager._on_release(Key.alt_l)
-
-        # Ein neuer, vollstaendiger Druck loest wieder aus (Toggle -> Stopp).
         manager._on_press(Key.alt_l)
         manager._on_press(KeyCode(char="r"))
-        self.assertEqual(events, ["read", "read"])
+        manager._on_press(KeyCode(char="r"))
         manager._on_release(KeyCode(char="r"))
         manager._on_release(Key.alt_l)
+        self.assertEqual(events, ["read", "read"])
 
+        # Der Stopp-Hotkey feuert sofort beim Druecken.
         manager._on_press(Key.alt_l)
         manager._on_press(KeyCode(char="q"))
         self.assertEqual(events[-1], "stop")

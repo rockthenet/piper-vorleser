@@ -2,6 +2,10 @@
 setlocal
 cd /d "%~dp0"
 
+echo === 0/3: Laufende PiperTray-Instanz beenden ===
+taskkill /IM PiperTray.exe /F >nul 2>&1
+if not errorlevel 1 ping -n 3 127.0.0.1 >nul 2>&1
+
 echo === 1/3: Exe bauen ===
 call build.bat || exit /b 1
 

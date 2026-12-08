@@ -29,7 +29,13 @@ def _send_copy() -> None:
 
 
 def capture_selection(delay: float = 0.15) -> str:
-    """Gibt den markierten Text zurueck oder '' wenn nichts markiert ist."""
+    """Gibt den markierten Text zurueck oder '' wenn nichts markiert ist.
+
+    Nach dem simulierten Strg+C wird die Zwischenablage kurz beobachtet,
+    weil manche Programme (Browser, RDP, Terminals) mehr als 150 ms
+    brauchen, bis der kopierte Text dort ankommt.
+    """
+    backup = ""
     try:
         try:
             backup = pyperclip.paste()
@@ -38,12 +44,20 @@ def capture_selection(delay: float = 0.15) -> str:
         sentinel = f"__piper_tray_{uuid.uuid4().hex}__"
         pyperclip.copy(sentinel)
         _send_copy()
-        time.sleep(max(0.02, float(delay)))
-        try:
-            text = pyperclip.paste()
-        except Exception:
-            text = sentinel
-        return "" if text == sentinel else (text or "").strip()
+
+        deadline = time.monotonic() + max(0.4, float(delay) * 4)
+        result = ""
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+            try:
+                text = pyperclip.paste()
+            except Exception:
+                text = sentinel
+            if text != sentinel:
+                result = (text or "").strip()
+                break
+        log.info("Auswahl eingelesen: %d Zeichen", len(result))
+        return result
     except Exception:
         log.exception("Zwischenablage konnte nicht gelesen werden")
         return ""

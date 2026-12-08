@@ -1,7 +1,11 @@
 """Globale Hotkeys via pynput.
 
-Einfaches Druecken genuegt: Taste(n) druecken -> sofort Aktion. Es gibt kein
-Halten und kein Warten auf das Loslassen (anders als bei Handy's Push-to-Talk).
+Der Primaer-Hotkey loest beim Loslassen der Kombination aus – nicht beim
+Druecken. Das ist wichtig: Beim Druecken liegen die Modifier (z. B. Alt)
+noch an. Wuerden wir dann Strg+C simulieren, kaeme beim Zielprogramm
+Alt+Strg+C an und die Auswahl wuerde nie kopiert. Ein normaler kurzer
+Tastendruck fuehlt sich trotzdem sofort an; es gibt kein Halten wie bei
+Handy's Push-to-Talk. Der Stopp-Hotkey feuert bewusst schon beim Druecken.
 """
 
 from __future__ import annotations
@@ -105,21 +109,28 @@ class HotkeyManager:
                 if not combo or action in self._fired or not combo <= self._pressed:
                     continue
                 self._fired.add(action)
-                callbacks.append(self._on_stop if action == "stop" else self._on_primary)
+                # Stopp sofort; Vorlesen erst, wenn die Modifier wieder los sind.
+                if action == "stop":
+                    callbacks.append(self._on_stop)
         for callback in callbacks:
             _safe_call(callback)
 
     def _on_release(self, key: object) -> None:
         name = normalize_key(key)
+        callbacks: list[Callable[[], None]] = []
         with self._lock:
             if name is None:
                 return
             self._pressed.discard(name)
-            # Hotkey erst wieder scharf schalten, wenn alle Tasten los sind.
+            # Hotkey ausloesen und wieder scharf schalten, sobald alle Tasten los sind.
             for action in tuple(self._fired):
                 combo = self._bindings.get(action)
                 if combo and not (combo & self._pressed):
                     self._fired.discard(action)
+                    if action == "primary":
+                        callbacks.append(self._on_primary)
+        for callback in callbacks:
+            _safe_call(callback)
 
 
 def _safe_call(callback: Callable[[], None]) -> None:

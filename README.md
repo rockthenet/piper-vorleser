@@ -40,10 +40,11 @@ wechselt es auf das orange Sende-Icon.
 | Tray-Icon anklicken | toggle Vorlesen/Stopp |
 | Tray-Icon rechtsklick | Einstellungen, Status, Autostart, Beenden |
 
-Wichtig: Es wird **nur kurz gedrueckt**, nicht gehalten – der Hotkey feuert
-sofort beim Druecken (kein Push-to-Talk, kein Warten auf das Loslassen). Die
-Handy-Idee diente ausschliesslich als UX-Vorbild fuer das schlanke Tray-Verhalten,
-nicht fuer den Tasten-Ablauf.
+Wichtig: Es wird **nur kurz gedrueckt**, nicht gehalten (kein Push-to-Talk).
+Der Vorlese-Hotkey loest beim Loslassen der Tastenkombination aus. Das ist
+notwendig, weil sonst beim simulierten `Strg+C` noch `Alt` anliegen wuerde und
+beim Zielprogramm `Alt+Strg+C` statt `Strg+C` ankäme. Der Stopp-Hotkey feuert
+sofort beim Druecken.
 
 Waehrend des Vorlesens erscheint eine kleine pulsierende Pille in der Naehe des Mauszeigers. Die zwischenzeitlich veraenderte Zwischenablage wird nach dem Kopieren wiederhergestellt.
 
@@ -85,8 +86,9 @@ In `%APPDATA%\PiperTray\config.json` (oder ueber das Fenster):
 | `clipboard_delay` | `0.15` | Wartezeit nach dem simulierten Strg+C |
 | `max_chars` | `4000` | Maximale Zeichen pro Aufruf |
 
-Hotkey-Schreibweise: `alt+r`, `ctrl+shift+r`, `f9`, `esc`. Alle Hotkeys loesen
-sofort beim **Druecken** aus. Der zweite Druck auf den Primaer-Hotkey stoppt.
+Hotkey-Schreibweise: `alt+r`, `ctrl+shift+r`, `f9`, `esc`. Vorlesen loest beim
+**Loslassen** der Kombination aus, Stopp beim Druecken. Der zweite Druck auf
+den Primaer-Hotkey stoppt.
 
 ## Exe bauen
 
@@ -106,7 +108,7 @@ Log bei Problemen: `%APPDATA%\PiperTray\app.log`.
 src/
   main.py        Einstieg, Logging, Tray-Loop
   app.py         Controller / Zustandsmaschine (Toggle, Stopp, Einstellungen)
-  hotkeys.py     pynput, Hotkey-Parsing, Ausloesen beim Druecken
+  hotkeys.py     pynput, Hotkey-Parsing, Ausloesen beim Loslassen (Modifier frei)
   selection.py   Zwischenablage-Sentinel + simuliertes Strg+C
   language.py    langid + DE/EN-Heuristik als Fallback
   tts_engine.py  PiperVoice + SynthesisConfig, zwei Modelle im RAM
