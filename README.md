@@ -1,0 +1,142 @@
+# Piper Vorleser
+
+Ein schlankes Windows-Tray-Tool nach dem Vorbild von [Handy](https://github.com/cjpais/Handy) – nur umgekehrt: **Text-zu-Sprache statt Sprache-zu-Text**.
+
+Markierten Text kopieren, Hotkey drücken, Stimme geht los. Kein Fenster, kein Browser, alles lokal. Die Sprachausgabe kommt von [Piper](https://github.com/OHF-Voice/piper1-gpl), zwei Stimmen (DE + EN) bleiben dauerhaft im RAM – deshalb gibt es beim Vorlesen keine Ladezeit.
+
+> Aktuell Windows-only (wegen Tray-Hotkeys und `winsound`). Die Architektur ist so gebaut, dass spaeter eine echte Windows-GUI / ein Bedienfeld ergaenzt werden kann; das Einstellungsfenster ist bereits ein erster Schritt.
+
+## Schnellstart – welche Datei starten?
+
+Fertig installiert liegt alles in einem Ordner:
+
+```
+release\PiperTray\PiperTray.exe   <-- diese Datei doppelklicken
+```
+
+Alternativ `release\PiperTray\START.bat`. Der Ordner enthaelt zusaetzlich
+`_internal\` (Python/Piper-Laufzeit) und `models\` (beide Stimmen). Er ist
+portable: einfach den ganzen Ordner kopieren, auch auf einen anderen PC.
+
+Den Komplett-Ordner erzeugt man mit:
+
+```bat
+package.bat
+```
+
+Das baut die Exe neu und kopiert Laufzeit, Modelle und Anleitung nach
+`release\PiperTray\`.
+
+Das Tray-Icon ist weiss (Sprechblase). Sobald Synthese/Wiedergabe laeuft,
+wechselt es auf das orange Sende-Icon.
+
+## Bedienung
+
+| Aktion | Wirkung |
+|---|---|
+| Text markieren + `Alt+R` | liest den markierten Text vor, Sprache wird automatisch erkannt |
+| `Alt+R` erneut druecken | stoppt die Wiedergabe sofort |
+| `Alt+Q` | stoppt jederzeit |
+| Tray-Icon anklicken | toggle Vorlesen/Stopp |
+| Tray-Icon rechtsklick | Einstellungen, Status, Autostart, Beenden |
+
+Wichtig: Es wird **nur kurz gedrueckt**, nicht gehalten – der Hotkey feuert
+sofort beim Druecken (kein Push-to-Talk, kein Warten auf das Loslassen). Die
+Handy-Idee diente ausschliesslich als UX-Vorbild fuer das schlanke Tray-Verhalten,
+nicht fuer den Tasten-Ablauf.
+
+Waehrend des Vorlesens erscheint eine kleine pulsierende Pille in der Naehe des Mauszeigers. Die zwischenzeitlich veraenderte Zwischenablage wird nach dem Kopieren wiederhergestellt.
+
+## Installation (Entwicklung)
+
+```bat
+run.bat
+```
+
+Das Skript erstellt `.venv`, installiert `requirements.txt`, erzeugt das Icon und startet `src/main.py`. Beim ersten Start sind noch keine Stimmen vorhanden:
+
+1. Tray-Icon rechtsklick → **Einstellungen …**
+2. **Standardstimmen herunterladen** klicken (ca. 60–120 MB, once)
+3. Speichern
+
+Danach werden beide Modelle beim Start in den RAM geladen. Der Pfad ist
+`%APPDATA%\PiperTray\models`. Ueberschreibbar mit der Umgebungsvariable
+`PIPER_TRAY_MODELS`.
+
+Manuell geht das auch:
+
+```bat
+.venv\Scripts\python.exe -m piper_tts.download_voices de_DE-thorsten-medium en_US-lessac-medium --download-dir "%APPDATA%\PiperTray\models"
+```
+
+## Einstellungen
+
+In `%APPDATA%\PiperTray\config.json` (oder ueber das Fenster):
+
+| Feld | Default | Bedeutung |
+|---|---|---|
+| `hotkey` | `alt+r` | Vorlesen / Stopp (Toggle) |
+| `stop_hotkey` | `alt+q` | reiner Stopp-Hotkey |
+| `language_mode` | `auto` | `auto`, `de` oder `en` |
+| `voice_de` / `voice_en` | `de_DE-thorsten-medium` / `en_US-lessac-medium` | Piper-Voice-Name |
+| `speed` | `1.0` | 0.5 = langsam, 2.0 = schnell; intern `length_scale = 1/speed` |
+| `autostart` | `false` | Registry-Eintrag unter `HKCU\...\Run` |
+| `show_overlay` | `true` | Pille waehrend der Wiedergabe |
+| `clipboard_delay` | `0.15` | Wartezeit nach dem simulierten Strg+C |
+| `max_chars` | `4000` | Maximale Zeichen pro Aufruf |
+
+Hotkey-Schreibweise: `alt+r`, `ctrl+shift+r`, `f9`, `esc`. Alle Hotkeys loesen
+sofort beim **Druecken** aus. Der zweite Druck auf den Primaer-Hotkey stoppt.
+
+## Exe bauen
+
+```bat
+build.bat
+```
+
+Ergebnis: `dist\PiperTray\PiperTray.exe` (onedir, `--windowed`, keine Konsole).
+Die Voice-Dateien liegen bewusst *nicht* in der Exe, sondern im Benutzerprofil –
+so bleibt das Paket klein und Modelle koennen einzeln aktualisiert werden.
+
+Log bei Problemen: `%APPDATA%\PiperTray\app.log`.
+
+## Aufbau
+
+```
+src/
+  main.py        Einstieg, Logging, Tray-Loop
+  app.py         Controller / Zustandsmaschine (Toggle, Stopp, Einstellungen)
+  hotkeys.py     pynput, Hotkey-Parsing, Ausloesen beim Druecken
+  selection.py   Zwischenablage-Sentinel + simuliertes Strg+C
+  language.py    langid + DE/EN-Heuristik als Fallback
+  tts_engine.py  PiperVoice + SynthesisConfig, zwei Modelle im RAM
+  audio.py       winsound (SND_MEMORY | SND_ASYNC), Stopp via SND_PURGE
+  gui.py         Tk in einem Thread: Overlay-Pille, Toast, Einstellungen
+  tray_app.py    pystray-Icon und Menue
+  config.py      JSON-Einstellungen
+  models.py      Voice-Erkennung und Download
+  autostart.py   Registry
+  paths.py       Pfade / Frozen-Erkennung
+```
+
+Tests (ohne pytest):
+
+```bat
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Nach dem Build gibt es ausserdem einen echten End-to-End-Test der Exe. Er
+startet das Programm, simuliert eine markierte Auswahl, sendet `Alt+R` und
+`Alt+Q` und wertet das Log aus (dabei werden global Tastatureingaben
+simuliert – also nicht während anderer Arbeit starten):
+
+```bat
+.venv\Scripts\python.exe tools\smoke_test.py
+```
+
+## Bekannte Grenzen
+
+- Sehr kurze Auswahl (unter ~8 Zeichen) wird per Heuristik eingeordnet; bei Bedarf `language_mode` feststellen.
+- `winsound` kennt keine Wiedergabe-Ende-Benachrichtigung; das Ende wird aus der WAV-Laufzeit berechnet (mit 0,25 s Puffer).
+- Hotkeys funktionieren in Programmen mit Administratorrechten nur, wenn auch dieses Tool als Admin startet.
+- Die Wiedergabe wird bei jedem neuen Vorlesen ersetzt (keine Warteschlange).

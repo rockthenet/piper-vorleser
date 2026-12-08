@@ -1,0 +1,363 @@
+"""Alle Tk-Oberflaechen laufen in einem einzigen Hintergrund-Thread.
+
+Es gibt keine sichtbare Hauptfenster im Normalbetrieb: nur das Tray-Icon,
+die kleine Lese-Pille und das optionale Einstellungsfenster.
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+from typing import TYPE_CHECKING, Any, Dict, List
+
+from models import list_models
+
+if TYPE_CHECKING:
+    from app import AppController
+
+log = logging.getLogger(__name__)
+
+_BG = "#20242c"
+_FG = "#f2f4f8"
+_ACCENT = "#7ee787"
+
+
+def _pill_window(root: tk.Tk) -> tk.Toplevel:
+    win = tk.Toplevel(root)
+    win.overrideredirect(True)
+    win.attributes("-topmost", True)
+    win.withdraw()
+    return win
+
+
+class _Pill:
+    """Kleines, pulsierendes Overlay waehrend des Vorlesens."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.win = _pill_window(root)
+        frame = tk.Frame(self.win, bg=_BG, padx=12, pady=7)
+        frame.pack()
+        self.dot = tk.Label(
+            frame, text="●", fg=_ACCENT, bg=_BG, font=("Segoe UI", 11)
+        )
+        self.dot.pack(side="left", padx=(0, 7))
+        self.label = tk.Label(
+            frame, text="", fg=_FG, bg=_BG, font=("Segoe UI", 10)
+        )
+        self.label.pack(side="left")
+        self._after: str | None = None
+        self._phase = 0
+
+    def show(self, text: str) -> None:
+        self.label.configure(text=text)
+        self.win.deiconify()
+        self.win.update_idletasks()
+        width = self.win.winfo_width()
+        height = self.win.winfo_height()
+        screen_w = self.win.winfo_screenwidth()
+        screen_h = self.win.winfo_screenheight()
+        x, y = self.win.winfo_pointerx(), self.win.winfo_pointery()
+        x = max(0, min(x - width // 2, screen_w - width - 8))
+        y = max(0, min(y + 22, screen_h - height - 48))
+        self.win.geometry(f"+{x}+{y}")
+        self.win.lift()
+        self.win.attributes("-topmost", True)
+        self._start_pulse()
+
+    def hide(self) -> None:
+        self._stop_pulse()
+        self.win.withdraw()
+
+    def _start_pulse(self) -> None:
+        self._stop_pulse()
+        self._phase = 0
+        self._tick()
+
+    def _tick(self) -> None:
+        if not self.win.winfo_viewable():
+            return
+        self.dot.configure(fg=(_ACCENT, "#3fb950")[self._phase % 2])
+        self._phase += 1
+        self._after = self.win.after(380, self._tick)
+
+    def _stop_pulse(self) -> None:
+        if self._after is not None:
+            try:
+                self.win.after_cancel(self._after)
+            except Exception:
+                pass
+            self._after = None
+
+
+class _Toast:
+    """Kurze Hinweismeldung rechts unten."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.win = _pill_window(root)
+        self.label = tk.Label(
+            self.win, text="", fg=_FG, bg=_BG, font=("Segoe UI", 10),
+            padx=12, pady=7,
+        )
+        self.label.pack()
+        self._after: str | None = None
+
+    def show(self, text: str) -> None:
+        self.label.configure(text=text)
+        self.win.deiconify()
+        self.win.update_idletasks()
+        w, h = self.win.winfo_width(), self.win.winfo_height()
+        x = self.win.winfo_screenwidth() - w - 20
+        y = self.win.winfo_screenheight() - h - 60
+        self.win.geometry(f"+{x}+{y}")
+        self.win.lift()
+        self.win.attributes("-topmost", True)
+        if self._after:
+            self.win.after_cancel(self._after)
+        self._after = self.win.after(2600, self.hide)
+
+    def hide(self) -> None:
+        if self._after:
+            self.win.after_cancel(self._after)
+            self._after = None
+        self.win.withdraw()
+
+
+class _SettingsWindow:
+    def __init__(self, root: tk.Tk, controller: "AppController") -> None:
+        self.controller = controller
+        self.win = tk.Toplevel(root)
+        self.win.title("Piper Vorleser – Einstellungen")
+        self.win.resizable(False, False)
+        self.win.withdraw()
+        self.win.protocol("WM_DELETE_WINDOW", self.hide)
+
+        self.hotkey = tk.StringVar()
+        self.stop_hotkey = tk.StringVar()
+        self.language_mode = tk.StringVar()
+        self.voice_de = tk.StringVar()
+        self.voice_en = tk.StringVar()
+        self.speed = tk.DoubleVar(value=1.0)
+        self.autostart = tk.BooleanVar(value=False)
+        self.show_overlay = tk.BooleanVar(value=True)
+        self.status = tk.StringVar(value="")
+
+        main = ttk.Frame(self.win, padding=14)
+        main.grid(row=0, column=0, sticky="nsew")
+
+        row = 0
+        ttk.Label(main, text="Hotkey zum Vorlesen", font=("Segoe UI", 9, "bold")).grid(
+            row=row, column=0, columnspan=3, sticky="w", pady=(0, 4)
+        )
+        row += 1
+        ttk.Label(main, text="Vorlesen:").grid(row=row, column=0, sticky="w", pady=3)
+        ttk.Entry(main, textvariable=self.hotkey, width=18).grid(
+            row=row, column=1, columnspan=2, sticky="w", pady=3
+        )
+        row += 1
+        ttk.Label(main, text="Stopp:").grid(row=row, column=0, sticky="w", pady=3)
+        ttk.Entry(main, textvariable=self.stop_hotkey, width=18).grid(
+            row=row, column=1, columnspan=2, sticky="w", pady=3
+        )
+        row += 1
+        ttk.Label(main, text="Beispiel: alt+r, ctrl+shift+r, f9").grid(
+            row=row, column=1, columnspan=2, sticky="w"
+        )
+        row += 1
+
+        ttk.Separator(main).grid(row=row, column=0, columnspan=3, sticky="ew", pady=10)
+        row += 1
+        ttk.Label(main, text="Sprache & Stimmen", font=("Segoe UI", 9, "bold")).grid(
+            row=row, column=0, columnspan=3, sticky="w", pady=(0, 4)
+        )
+        row += 1
+        ttk.Label(main, text="Sprache:").grid(row=row, column=0, sticky="w", pady=3)
+        ttk.Combobox(
+            main, textvariable=self.language_mode, state="readonly", width=16,
+            values=["auto", "de", "en"],
+        ).grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        row += 1
+        ttk.Label(main, text="Stimme DE:").grid(row=row, column=0, sticky="w", pady=3)
+        self.de_combo = ttk.Combobox(main, textvariable=self.voice_de, width=30)
+        self.de_combo.grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        row += 1
+        ttk.Label(main, text="Stimme EN:").grid(row=row, column=0, sticky="w", pady=3)
+        self.en_combo = ttk.Combobox(main, textvariable=self.voice_en, width=30)
+        self.en_combo.grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        row += 1
+        ttk.Button(
+            main, text="Standardstimmen herunterladen", command=self._download
+        ).grid(row=row, column=1, columnspan=2, sticky="w", pady=(2, 4))
+        row += 1
+
+        ttk.Separator(main).grid(row=row, column=0, columnspan=3, sticky="ew", pady=8)
+        row += 1
+        ttk.Label(main, text="Geschwindigkeit", font=("Segoe UI", 9, "bold")).grid(
+            row=row, column=0, columnspan=3, sticky="w", pady=(0, 4)
+        )
+        row += 1
+        self.speed_label = ttk.Label(main, text="1.00x")
+        self.speed_label.grid(row=row, column=2, sticky="e")
+        ttk.Scale(
+            main, from_=0.5, to_=2.0, orient="horizontal", length=210,
+            variable=self.speed, command=self._on_speed,
+        ).grid(row=row, column=0, columnspan=2, sticky="w", pady=2)
+        row += 1
+        ttk.Label(main, text="langsamer ◀  ▶ schneller").grid(
+            row=row, column=0, columnspan=2, sticky="w"
+        )
+        row += 1
+
+        ttk.Separator(main).grid(row=row, column=0, columnspan=3, sticky="ew", pady=8)
+        row += 1
+        ttk.Checkbutton(
+            main, text="Mit Windows starten", variable=self.autostart
+        ).grid(row=row, column=0, columnspan=3, sticky="w", pady=2)
+        row += 1
+        ttk.Checkbutton(
+            main, text="Overlay-Pille anzeigen", variable=self.show_overlay
+        ).grid(row=row, column=0, columnspan=3, sticky="w", pady=2)
+        row += 1
+
+        ttk.Label(main, textvariable=self.status, foreground="#3a7d44").grid(
+            row=row, column=0, columnspan=3, sticky="w", pady=(8, 2)
+        )
+        row += 1
+        buttons = ttk.Frame(main)
+        buttons.grid(row=row, column=0, columnspan=3, sticky="e", pady=(4, 0))
+        ttk.Button(buttons, text="Abbrechen", command=self.hide).pack(
+            side="right", padx=(6, 0)
+        )
+        ttk.Button(buttons, text="Speichern", command=self._save).pack(side="right")
+
+    def _on_speed(self, value: str) -> None:
+        self.speed_label.configure(text=f"{float(value):.2f}x")
+
+    def _voice_values(self, lang: str) -> List[str]:
+        models = list_models(self.controller.models_dir)
+        values = [str(m["name"]) for m in models if m["lang"] == lang]
+        configured = getattr(self.controller.settings, f"voice_{lang}", "")
+        if configured and configured not in values:
+            values.insert(0, configured)
+        return values
+
+    def _refresh(self, status: str = "") -> None:
+        s = self.controller.settings
+        self.hotkey.set(s.hotkey)
+        self.stop_hotkey.set(s.stop_hotkey)
+        self.language_mode.set(s.language_mode)
+        self.voice_de.set(s.voice_de)
+        self.voice_en.set(s.voice_en)
+        self.speed.set(s.speed)
+        self.speed_label.configure(text=f"{s.speed:.2f}x")
+        self.autostart.set(s.autostart)
+        self.show_overlay.set(s.show_overlay)
+        self.de_combo.configure(values=self._voice_values("de"))
+        self.en_combo.configure(values=self._voice_values("en"))
+        self.status.set(status)
+
+    def show(self, status: str = "") -> None:
+        self._refresh(status)
+        self.win.deiconify()
+        self.win.lift()
+        self.win.focus_force()
+
+    def hide(self) -> None:
+        self.win.withdraw()
+
+    def set_status(self, text: str) -> None:
+        self.status.set(text)
+
+    def models_changed(self) -> None:
+        self.de_combo.configure(values=self._voice_values("de"))
+        self.en_combo.configure(values=self._voice_values("en"))
+
+    def _save(self) -> None:
+        values: Dict[str, Any] = {
+            "hotkey": self.hotkey.get().strip(),
+            "stop_hotkey": self.stop_hotkey.get().strip(),
+            "language_mode": self.language_mode.get(),
+            "voice_de": self.voice_de.get().strip(),
+            "voice_en": self.voice_en.get().strip(),
+            "speed": float(self.speed.get()),
+            "autostart": bool(self.autostart.get()),
+            "show_overlay": bool(self.show_overlay.get()),
+        }
+        self.controller.apply_settings(values)
+        self.status.set("Einstellungen gespeichert.")
+
+    def _download(self) -> None:
+        self.status.set("Download gestartet …")
+        self.controller.download_models_async()
+
+
+class GuiManager:
+    """Steuert alle Tk-Fenster ueber eine Queue vom Haupt-/Tray-Thread aus."""
+
+    def __init__(self, controller: "AppController") -> None:
+        self.controller = controller
+        self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._ready = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run, name="gui", daemon=True
+        )
+        self._thread.start()
+        if not self._ready.wait(timeout=8):
+            log.warning("GUI-Thread wurde nicht rechtzeitig bereit")
+
+    # Oeffentliche API – jeder Thread darf diese aufrufen.
+    def show(self, text: str) -> None:
+        self._queue.put(("show", text))
+
+    def hide(self) -> None:
+        self._queue.put(("hide", None))
+
+    def toast(self, text: str) -> None:
+        self._queue.put(("toast", text))
+
+    def status(self, text: str) -> None:
+        self._queue.put(("status", text))
+
+    def open_settings(self) -> None:
+        self._queue.put(("settings", None))
+
+    def models_changed(self) -> None:
+        self._queue.put(("models_changed", None))
+
+    def _run(self) -> None:
+        root = tk.Tk()
+        root.withdraw()
+        root.title("Piper Vorleser")
+        pill = _Pill(root)
+        toast = _Toast(root)
+        settings = _SettingsWindow(root, self.controller)
+        self._pill, self._toast, self._settings = pill, toast, settings
+        self._ready.set()
+
+        def poll() -> None:
+            while True:
+                try:
+                    kind, payload = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    if kind == "show":
+                        pill.show(str(payload))
+                    elif kind == "hide":
+                        pill.hide()
+                    elif kind == "toast":
+                        toast.show(str(payload))
+                    elif kind == "status":
+                        settings.set_status(str(payload))
+                    elif kind == "settings":
+                        settings.show()
+                    elif kind == "models_changed":
+                        settings.models_changed()
+                except Exception:
+                    log.exception("GUI-Befehl %s fehlgeschlagen", kind)
+            root.after(60, poll)
+
+        poll()
+        root.mainloop()

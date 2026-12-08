@@ -1,0 +1,291 @@
+"""Anwendungslogik: verbindet Hotkeys, Auswahl, TTS, Audio, Tray und GUI."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from typing import TYPE_CHECKING, Any, Dict
+
+import autostart
+import models
+from audio import AudioPlayer
+from config import ConfigStore, Settings
+from gui import GuiManager
+from hotkeys import HotkeyManager
+from language import detect_language
+from paths import models_dir
+from selection import capture_selection
+from tts_engine import TTSEngine
+
+if TYPE_CHECKING:
+    from tray_app import TrayApp
+
+log = logging.getLogger(__name__)
+
+
+class AppController:
+    def __init__(self) -> None:
+        self.settings: Settings = ConfigStore.load()
+        self.models_dir = models_dir()
+        self.tts = TTSEngine(self.models_dir)
+        self.audio = AudioPlayer()
+
+        self.gui: GuiManager | None = None
+        self.hotkeys: HotkeyManager | None = None
+        self.tray: "TrayApp | None" = None
+
+        self._state_lock = threading.RLock()
+        self._active = False  # Synthese oder Wiedergabe laeuft
+        self._end_timer: threading.Timer | None = None
+
+    # ------------------------------------------------------------------ Start
+
+    def start(self) -> None:
+        self.gui = GuiManager(self)
+        self.hotkeys = HotkeyManager(
+            self.settings.hotkey,
+            self.settings.stop_hotkey,
+            on_primary=self.read_selection,
+            on_stop=self.stop,
+        )
+        self.hotkeys.start()
+        threading.Thread(target=self._bootstrap, name="bootstrap", daemon=True).start()
+        log.info("Piper Vorleser gestartet")
+
+    def _bootstrap(self) -> None:
+        # Autostart mit der gespeicherten Einstellung abgleichen.
+        if autostart.is_enabled() != self.settings.autostart:
+            ok, message = autostart.set_enabled(self.settings.autostart)
+            log.info("Autostart-Sync: %s (%s)", ok, message)
+        # Sprachmodell von langid einmal vorladen, damit der erste Aufruf
+        # nicht spuerbar im Tray-Thread haengt.
+        try:
+            detect_language("This is a short English text for warmup.", "auto")
+        except Exception:
+            log.debug("langid-Warmup fehlgeschlagen", exc_info=True)
+        self._load_models()
+
+    def _load_models(self) -> None:
+        for lang, name in (
+            ("de", self.settings.voice_de),
+            ("en", self.settings.voice_en),
+        ):
+            try:
+                self.tts.load(lang, name)
+                self._notify(f"{lang.upper()}-Stimme bereit: {name}")
+            except Exception as exc:
+                log.exception("Stimme %s konnte nicht geladen werden", name)
+                self._notify(f"{lang.upper()}-Stimme fehlt: {exc}")
+        self._notify(f"Bereit · {', '.join(x.upper() for x in self.tts.loaded())}")
+
+    # -------------------------------------------------------------- Vorlesen
+
+    def read_selection(self) -> None:
+        """Toggle: markierten Text vorlesen oder aktive Wiedergabe stoppen."""
+        if self.gui is None:
+            return
+        with self._state_lock:
+            if self._active:
+                self._stop_locked()
+                self.gui.hide()
+                return
+            self._set_active(True)
+
+        text = capture_selection(self.settings.clipboard_delay)
+        if not text:
+            with self._state_lock:
+                self._set_active(False)
+            self.gui.toast("Keine Auswahl gefunden")
+            return
+
+        if len(text) > self.settings.max_chars:
+            text = text[: int(self.settings.max_chars)] + " …"
+
+        lang = detect_language(text, self.settings.language_mode)
+        if not self.tts.has(lang):
+            with self._state_lock:
+                self._set_active(False)
+            self.gui.toast(f"Keine {lang.upper()}-Stimme geladen")
+            return
+
+        log.info("Vorlesen: Sprache=%s, %d Zeichen", lang, len(text))
+        if self.settings.show_overlay:
+            self.gui.show(f"Vorlesen · {lang.upper()}")
+
+        threading.Thread(
+            target=self._speak_worker, args=(text, lang), name="speak", daemon=True
+        ).start()
+
+    def _speak_worker(self, text: str, lang: str) -> None:
+        assert self.gui is not None
+        try:
+            wav = self.tts.synthesize(text, lang, self.settings.speed)
+        except Exception as exc:
+            log.exception("Synthese fehlgeschlagen")
+            with self._state_lock:
+                self._set_active(False)
+            self.gui.hide()
+            self.gui.toast(f"Sprachfehler: {exc}")
+            return
+
+        with self._state_lock:
+            if not self._active:
+                return  # inzwischen gestoppt worden
+
+        try:
+            duration = self.audio.play(wav)
+            with self._state_lock:
+                if not self._active:
+                    self.audio.stop()
+                    return
+                if self._end_timer is not None:
+                    self._end_timer.cancel()
+                self._end_timer = threading.Timer(
+                    max(0.1, duration) + 0.25, self._playback_finished
+                )
+                self._end_timer.start()
+            log.info("Wiedergabe gestartet (%.1f s)", duration)
+        except Exception:
+            log.exception("Wiedergabe fehlgeschlagen")
+            with self._state_lock:
+                self._set_active(False)
+            self.gui.hide()
+
+    def _playback_finished(self) -> None:
+        with self._state_lock:
+            self._end_timer = None
+            self.audio.stop()
+            self._set_active(False)
+        if self.gui is not None:
+            self.gui.hide()
+
+    def stop(self, *_args: Any) -> None:
+        with self._state_lock:
+            self._stop_locked()
+        if self.gui is not None:
+            self.gui.hide()
+
+    def _stop_locked(self) -> None:
+        if self._end_timer is not None:
+            self._end_timer.cancel()
+            self._end_timer = None
+        self.audio.stop()
+        self._set_active(False)
+
+    def _set_active(self, active: bool) -> None:
+        """Aktivzustand und Tray-Icon (weiss/orange) gemeinsam umschalten."""
+        self._active = active
+        if self.tray is not None:
+            self.tray.set_active(active)
+
+    # -------------------------------------------------------------- Einstellungen
+
+    def open_settings(self, *_args: Any) -> None:
+        if self.gui is not None:
+            self.gui.open_settings()
+
+    def apply_settings(self, values: Dict[str, Any]) -> None:
+        old = self.settings
+        new = Settings.from_dict({**old.to_dict(), **values})
+        ConfigStore.save(new)
+        self.settings = new
+
+        if self.hotkeys is not None:
+            self.hotkeys.set_bindings(new.hotkey, new.stop_hotkey)
+
+        ok, message = autostart.set_enabled(new.autostart)
+        self._notify(message)
+
+        if not new.show_overlay and self.gui is not None:
+            self.gui.hide()
+
+        if (
+            new.voice_de != old.voice_de or new.voice_en != old.voice_en
+        ):
+            threading.Thread(
+                target=self._reload_voices,
+                args=(old.voice_de, old.voice_en, new.voice_de, new.voice_en),
+                name="reload-voices",
+                daemon=True,
+            ).start()
+        log.info("Einstellungen gespeichert: %s", new.to_dict())
+
+    def _reload_voices(
+        self, old_de: str, old_en: str, new_de: str, new_en: str
+    ) -> None:
+        for lang, old_name, new_name in (
+            ("de", old_de, new_de),
+            ("en", old_en, new_en),
+        ):
+            if old_name == new_name:
+                continue
+            try:
+                self.tts.load(lang, new_name)
+                self._notify(f"{lang.upper()}-Stimme geladen: {new_name}")
+            except Exception as exc:
+                log.exception("Stimmwechsel %s fehlgeschlagen", new_name)
+                with self._state_lock:
+                    setattr(self.settings, f"voice_{lang}", old_name)
+                ConfigStore.save(self.settings)
+                self._notify(f"Stimme {new_name} nicht ladbar: {exc}")
+
+    def toggle_autostart(self) -> None:
+        desired = not self.settings.autostart
+        ok, message = autostart.set_enabled(desired)
+        if ok:
+            self.settings.autostart = desired
+            ConfigStore.save(self.settings)
+        self._notify(message)
+
+    def download_models_async(self) -> None:
+        def work() -> None:
+            names = dict.fromkeys(
+                [
+                    self.settings.voice_de,
+                    self.settings.voice_en,
+                    *models.DEFAULT_VOICES.values(),
+                ]
+            )
+            for name in names:
+                if not name:
+                    continue
+                if models.has_model(self.models_dir, name):
+                    self._notify(f"{name} ist bereits vorhanden")
+                    continue
+                try:
+                    models.download_voice(name, self.models_dir, self._notify)
+                except Exception as exc:
+                    log.exception("Download %s fehlgeschlagen", name)
+                    self._notify(f"Download {name} fehlgeschlagen: {exc}")
+            if self.gui is not None:
+                self.gui.models_changed()
+            self._load_models()
+
+        threading.Thread(target=work, name="download", daemon=True).start()
+
+    def show_status(self) -> None:
+        voices = self.tts.loaded()
+        state = "aktiv" if self._active else "bereit"
+        text = (
+            f"{state} · Stimmen: {', '.join(v.upper() for v in voices) or 'keine'} · "
+            f"Hotkey: {self.settings.hotkey} · Stopp: {self.settings.stop_hotkey}"
+        )
+        self._notify(text)
+
+    # ------------------------------------------------------------------ Ende
+
+    def shutdown(self) -> None:
+        self.stop()
+        if self.hotkeys is not None:
+            self.hotkeys.stop()
+        log.info("Piper Vorleser beendet")
+
+    def quit(self) -> None:
+        self.stop()
+        if self.tray is not None:
+            self.tray.stop()
+
+    def _notify(self, text: str) -> None:
+        if self.gui is not None:
+            self.gui.status(text)
+        log.info("Status: %s", text)
