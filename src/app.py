@@ -205,6 +205,18 @@ class AppController:
         if self.gui is not None:
             self.gui.open_settings()
 
+    def suspend_hotkeys(self) -> None:
+        """Hotkeys voruebergehend abmelden (waehrend der Aufnahme im GUI)."""
+        if self.hotkeys is not None:
+            self.hotkeys.set_bindings("", "")
+
+    def resume_hotkeys(self) -> None:
+        """Hotkeys mit den gespeicherten Belegungen wieder herstellen."""
+        if self.hotkeys is not None:
+            self.hotkeys.set_bindings(
+                self.settings.hotkey, self.settings.stop_hotkey
+            )
+
     def apply_settings(self, values: Dict[str, Any]) -> None:
         old = self.settings
         new = Settings.from_dict({**old.to_dict(), **values})

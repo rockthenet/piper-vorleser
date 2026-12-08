@@ -85,6 +85,13 @@ In `%APPDATA%\PiperTray\config.json` (oder ueber das Fenster):
 |---|---|---|
 | `hotkey` | `alt+r` | Vorlesen / Stopp (Toggle) |
 | `stop_hotkey` | `alt+q` | reiner Stopp-Hotkey |
+
+Die beiden Hotkey-Felder im Einstellungsfenster muss man nicht mehr von Hand
+tippen: **ins Feld klicken, gewünschte Tastenkombination drücken** – das Tool
+erkennt sie automatisch und schreibt sie als `alt+r`, `ctrl+shift+f9` usw.
+`Esc` bricht die Aufnahme ab. Während der Aufnahme werden die Hotkeys kurz
+abgemeldet, damit die gerade neu zu belegende Kombination nichts auslöst.
+Danach einfach auf **Speichern** klicken.
 | `language_mode` | `auto` | `auto`, `de` oder `en` |
 | `voice_de` / `voice_en` | `de_DE-thorsten-medium` / `en_US-lessac-medium` | Piper-Voice-Name |
 | `speed` | `1.0` | 0.5 = langsam, 2.0 = schnell; intern `length_scale = 1/speed` |

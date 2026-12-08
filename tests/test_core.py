@@ -66,6 +66,16 @@ class TestAudio(unittest.TestCase):
         self.assertAlmostEqual(wav_duration(buf.getvalue()), 0.5, places=2)
 
 
+class TestHotkeyCapture(unittest.TestCase):
+    def test_format_combo(self) -> None:
+        from gui import _format_hotkey
+
+        self.assertEqual(_format_hotkey({"alt"}, "r"), "alt+r")
+        self.assertEqual(
+            _format_hotkey({"shift", "ctrl"}, "f9"), "ctrl+shift+f9"
+        )
+
+
 class TestSelection(unittest.TestCase):
     def test_capture_restores_clipboard(self) -> None:
         from unittest.mock import patch

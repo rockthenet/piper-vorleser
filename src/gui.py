@@ -13,7 +13,9 @@ import tkinter as tk
 from tkinter import ttk
 from typing import TYPE_CHECKING, Any, Dict, List
 
+from hotkeys import normalize_key
 from models import list_models
+from pynput import keyboard as pynput_keyboard
 
 if TYPE_CHECKING:
     from app import AppController
@@ -23,6 +25,14 @@ log = logging.getLogger(__name__)
 _BG = "#20242c"
 _FG = "#f2f4f8"
 _ACCENT = "#7ee787"
+
+_CAPTURE_MODIFIERS = ("ctrl", "alt", "shift", "win")
+
+
+def _format_hotkey(modifiers: set[str], key_name: str) -> str:
+    parts = [mod for mod in _CAPTURE_MODIFIERS if mod in modifiers]
+    parts.append(key_name)
+    return "+".join(parts)
 
 
 def _pill_window(root: tk.Tk) -> tk.Toplevel:
@@ -160,6 +170,10 @@ class _SettingsWindow:
         # Klick auf "Speichern"), damit sich das Tool die Wahl wirklich merkt.
         self._auto_saving = False
         self._speed_after: str | None = None
+        self._capture_kind: str | None = None
+        self._capture_mods: set[str] = set()
+        self._capture_listener: pynput_keyboard.Listener | None = None
+        self._capture_old = ""
         self.show_overlay.trace_add("write", self._auto_save_toggles)
         self.autostart.trace_add("write", self._auto_save_toggles)
         self.speed.trace_add("write", self._on_speed_change)
@@ -173,18 +187,22 @@ class _SettingsWindow:
         )
         row += 1
         ttk.Label(main, text="Vorlesen:").grid(row=row, column=0, sticky="w", pady=3)
-        ttk.Entry(main, textvariable=self.hotkey, width=18).grid(
-            row=row, column=1, columnspan=2, sticky="w", pady=3
+        self.hotkey_entry = ttk.Entry(main, textvariable=self.hotkey, width=18)
+        self.hotkey_entry.grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        self.hotkey_entry.bind(
+            "<Button-1>", lambda _event: self._start_capture("hotkey")
         )
         row += 1
         ttk.Label(main, text="Stopp:").grid(row=row, column=0, sticky="w", pady=3)
-        ttk.Entry(main, textvariable=self.stop_hotkey, width=18).grid(
-            row=row, column=1, columnspan=2, sticky="w", pady=3
+        self.stop_entry = ttk.Entry(main, textvariable=self.stop_hotkey, width=18)
+        self.stop_entry.grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        self.stop_entry.bind(
+            "<Button-1>", lambda _event: self._start_capture("stop_hotkey")
         )
         row += 1
-        ttk.Label(main, text="Beispiel: alt+r, ctrl+shift+r, f9").grid(
-            row=row, column=1, columnspan=2, sticky="w"
-        )
+        ttk.Label(
+            main, text="Ins Feld klicken und Tasten druecken (Esc = Abbruch)"
+        ).grid(row=row, column=1, columnspan=2, sticky="w")
         row += 1
 
         ttk.Separator(main).grid(row=row, column=0, columnspan=3, sticky="ew", pady=10)
@@ -251,6 +269,67 @@ class _SettingsWindow:
             side="right", padx=(6, 0)
         )
         ttk.Button(buttons, text="Speichern", command=self._save).pack(side="right")
+
+    # ------------------------------------------------------- Hotkey-Aufnahme
+
+    def _start_capture(self, kind: str) -> None:
+        """Feld anklicken → naechste Tastenkombination wird als Hotkey uebernommen."""
+        if self._capture_kind is not None:
+            return
+        self._capture_kind = kind
+        self._capture_mods = set()
+        var = self.hotkey if kind == "hotkey" else self.stop_hotkey
+        self._capture_old = var.get()
+        var.set("Tasten drücken …")
+        self.status.set("Tastenkombination drücken … (Esc bricht ab)")
+        # Verhindern, dass der gerade zu aendernde Hotkey waehrend der
+        # Aufnahme ausgeloest wird.
+        self.controller.suspend_hotkeys()
+        listener = pynput_keyboard.Listener(
+            on_press=self._capture_press, on_release=self._capture_release
+        )
+        self._capture_listener = listener
+        listener.start()
+
+    def _capture_press(self, key: object) -> None:
+        name = normalize_key(key)
+        if name is None:
+            return
+        if name in _CAPTURE_MODIFIERS:
+            self._capture_mods.add(name)
+            return
+        if name == "esc":
+            self.win.after(0, lambda: self._finish_capture(None))
+            return
+        combo = _format_hotkey(self._capture_mods, name)
+        self.win.after(0, lambda value=combo: self._finish_capture(value))
+
+    def _capture_release(self, key: object) -> None:
+        name = normalize_key(key)
+        if name in _CAPTURE_MODIFIERS:
+            self._capture_mods.discard(name)
+
+    def _finish_capture(self, combo: str | None) -> None:
+        kind = self._capture_kind
+        if kind is None:
+            return
+        self._capture_kind = None
+        listener = self._capture_listener
+        self._capture_listener = None
+        if listener is not None:
+            try:
+                listener.stop()
+            except Exception:
+                log.debug("Capture-Listener stop", exc_info=True)
+
+        var = self.hotkey if kind == "hotkey" else self.stop_hotkey
+        if combo:
+            var.set(combo)
+            self.status.set(f"Hotkey erkannt: {combo} – bitte speichern")
+        else:
+            var.set(self._capture_old)
+            self.status.set("Hotkey-Aufnahme abgebrochen.")
+        self.controller.resume_hotkeys()
 
     def _on_speed(self, value: str) -> None:
         self.speed_label.configure(text=f"{float(value):.2f}x")
