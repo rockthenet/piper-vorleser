@@ -1,6 +1,10 @@
 # Piper Vorleser
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 Ein schlankes Windows-Tray-Tool nach dem Vorbild von [Handy](https://github.com/cjpais/Handy) – nur umgekehrt: **Text-zu-Sprache statt Sprache-zu-Text**.
+
+> **Transparenz:** Dieses Projekt wurde agentisch mit **Hy4 Flash** in **OpenCode** programmiert. Alle Quellen, Referenzen und Lizenzen stehen in [THIRD_PARTY.md](THIRD_PARTY.md). Das Projekt selbst ist unter **GPL-3.0-or-later** lizenziert.
 
 Markierten Text kopieren, Hotkey drücken, Stimme geht los. Kein Fenster, kein Browser, alles lokal. Die Sprachausgabe kommt von [Piper](https://github.com/OHF-Voice/piper1-gpl), zwei Stimmen (DE + EN) bleiben dauerhaft im RAM – deshalb gibt es beim Vorlesen keine Ladezeit.
 
@@ -74,7 +78,7 @@ Danach werden beide Modelle beim Start in den RAM geladen. Der Pfad ist
 Manuell geht das auch:
 
 ```bat
-.venv\Scripts\python.exe -m piper_tts.download_voices de_DE-thorsten-medium en_US-lessac-medium --download-dir "%APPDATA%\PiperTray\models"
+.venv\Scripts\python.exe -m piper_tts.download_voices de_DE-thorsten-medium en_US-kristin-medium --download-dir "%APPDATA%\PiperTray\models"
 ```
 
 ## Einstellungen
@@ -93,7 +97,7 @@ erkennt sie automatisch und schreibt sie als `alt+r`, `ctrl+shift+f9` usw.
 abgemeldet, damit die gerade neu zu belegende Kombination nichts auslöst.
 Danach einfach auf **Speichern** klicken.
 | `language_mode` | `auto` | `auto`, `de` oder `en` |
-| `voice_de` / `voice_en` | `de_DE-thorsten-medium` / `en_US-lessac-medium` | Piper-Voice-Name |
+| `voice_de` / `voice_en` | `de_DE-thorsten-medium` / `en_US-kristin-medium` | Piper-Voice-Name |
 | `speed` | `1.0` | 0.5 = langsam, 2.0 = schnell; intern `length_scale = 1/speed` |
 | `autostart` | `false` | Registry-Eintrag unter `HKCU\...\Run` |
 | `show_overlay` | `true` | Pille waehrend der Wiedergabe |

@@ -13,7 +13,7 @@ DEFAULTS: Dict[str, Any] = {
     "hotkey": "alt+r",
     "stop_hotkey": "alt+q",
     "voice_de": "de_DE-thorsten-medium",
-    "voice_en": "en_US-lessac-medium",
+    "voice_en": "en_US-kristin-medium",
     "speed": 1.0,
     "language_mode": "auto",  # auto | de | en
     "autostart": False,

@@ -10,7 +10,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_VOICES: Dict[str, str] = {
     "de": "de_DE-thorsten-medium",
-    "en": "en_US-lessac-medium",
+    "en": "en_US-kristin-medium",
 }
 
 
