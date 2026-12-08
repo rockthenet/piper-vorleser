@@ -11,7 +11,7 @@ import queue
 import threading
 import tkinter as tk
 from tkinter import ttk
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING, Any, Callable, Dict, List
 
 from hotkeys import normalize_key
 from models import list_models
@@ -43,25 +43,94 @@ def _pill_window(root: tk.Tk) -> tk.Toplevel:
     return win
 
 
-class _Pill:
-    """Kleines, pulsierendes Overlay waehrend des Vorlesens."""
+def _rounded_points(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    radius: float,
+    steps: int = 8,
+) -> list[float]:
+    """Punkte fuer ein abgerundetes Rechteck (als Polygon)."""
+    import math
 
-    def __init__(self, root: tk.Tk) -> None:
+    corners = (
+        (x1 + radius, y1 + radius, 180, 270),
+        (x2 - radius, y1 + radius, 270, 360),
+        (x2 - radius, y2 - radius, 0, 90),
+        (x1 + radius, y2 - radius, 90, 180),
+    )
+    points: list[float] = []
+    for cx, cy, start, end in corners:
+        for index in range(steps + 1):
+            angle = math.radians(start + (end - start) * index / steps)
+            points.extend(
+                (cx + radius * math.cos(angle), cy + radius * math.sin(angle))
+            )
+    return points
+
+
+class _Pill:
+    """Handy-artiges Overlay oben mittig: dunkle Pille mit hellem Rand."""
+
+    _WIDTH = 330
+    _HEIGHT = 46
+    _TRANSPARENT = "#010203"
+
+    def __init__(self, root: tk.Tk, on_close: Callable[[], None]) -> None:
+        self._on_close = on_close
         self.win = _pill_window(root)
-        frame = tk.Frame(self.win, bg=_BG, padx=12, pady=7)
-        frame.pack()
-        self.dot = tk.Label(
-            frame, text="●", fg=_ACCENT, bg=_BG, font=("Segoe UI", 11)
+        try:
+            self.win.attributes("-transparentcolor", self._TRANSPARENT)
+        except Exception:
+            log.debug("Transparente Farbe nicht verfuegbar", exc_info=True)
+        self.win.geometry(f"{self._WIDTH}x{self._HEIGHT}+0+0")
+
+        self.canvas = tk.Canvas(
+            self.win,
+            width=self._WIDTH,
+            height=self._HEIGHT,
+            bg=self._TRANSPARENT,
+            highlightthickness=0,
+            bd=0,
         )
-        self.dot.pack(side="left", padx=(0, 7))
-        self.label = tk.Label(
-            frame, text="", fg=_FG, bg=_BG, font=("Segoe UI", 10)
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.create_polygon(
+            _rounded_points(2, 2, self._WIDTH - 3, self._HEIGHT - 3, 16),
+            fill="#151515",
+            outline="#d8d8d8",
+            width=1,
         )
-        self.label.pack(side="left")
+        self.dot_item = self.canvas.create_oval(
+            20, 18, 32, 30, fill=_ACCENT, outline=""
+        )
+        self.label_item = self.canvas.create_text(
+            44,
+            self._HEIGHT // 2,
+            text="",
+            anchor="w",
+            fill="#f4f4f4",
+            font=("Segoe UI", 10),
+        )
+        self.close_item = self.canvas.create_text(
+            self._WIDTH - 24,
+            self._HEIGHT // 2,
+            text="×",
+            anchor="center",
+            fill="#bdbdbd",
+            font=("Segoe UI", 15),
+            tags=("close",),
+        )
+        self.canvas.tag_bind("close", "<Button-1>", self._close_clicked)
+
         self._after: str | None = None
         self._phase = 0
         self._text = ""
         self._loading = False
+
+    def _close_clicked(self, _event: object) -> None:
+        self.hide()
+        self._on_close()
 
     def show(self, text: str, loading: bool = False) -> None:
         self._text = text
@@ -69,14 +138,9 @@ class _Pill:
         self._refresh_label()
         self.win.deiconify()
         self.win.update_idletasks()
-        width = self.win.winfo_width()
-        height = self.win.winfo_height()
         screen_w = self.win.winfo_screenwidth()
-        screen_h = self.win.winfo_screenheight()
-        x, y = self.win.winfo_pointerx(), self.win.winfo_pointery()
-        x = max(0, min(x - width // 2, screen_w - width - 8))
-        y = max(0, min(y + 22, screen_h - height - 48))
-        self.win.geometry(f"+{x}+{y}")
+        x = max(0, (screen_w - self._WIDTH) // 2)
+        self.win.geometry(f"+{x}+16")
         self.win.lift()
         self.win.attributes("-topmost", True)
         self._start_pulse()
@@ -87,11 +151,17 @@ class _Pill:
 
     def _refresh_label(self) -> None:
         if self._loading:
-            self.label.configure(text=self._text + "." * (self._phase % 4))
-            self.dot.configure(fg=("#d98b1a", "#f0a848")[self._phase % 2])
+            self.canvas.itemconfigure(
+                self.label_item, text=self._text + "." * (self._phase % 4)
+            )
+            self.canvas.itemconfigure(
+                self.dot_item, fill=("#d98b1a", "#f0a848")[self._phase % 2]
+            )
         else:
-            self.label.configure(text=self._text)
-            self.dot.configure(fg=(_ACCENT, "#3fb950")[self._phase % 2])
+            self.canvas.itemconfigure(self.label_item, text=self._text)
+            self.canvas.itemconfigure(
+                self.dot_item, fill=(_ACCENT, "#3fb950")[self._phase % 2]
+            )
 
     def _start_pulse(self) -> None:
         self._stop_pulse()
@@ -465,7 +535,7 @@ class GuiManager:
         root = tk.Tk()
         root.withdraw()
         root.title("Piper Vorleser")
-        pill = _Pill(root)
+        pill = _Pill(root, self.controller.stop)
         toast = _Toast(root)
         settings = _SettingsWindow(root, self.controller)
         self._pill, self._toast, self._settings = pill, toast, settings

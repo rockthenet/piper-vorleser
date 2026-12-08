@@ -128,7 +128,7 @@ class AppController:
 
         log.info("Vorlesen: Sprache=%s, %d Zeichen", lang, len(text))
         if self.settings.show_overlay:
-            self.gui.loading("Bereite vor")
+            self.gui.loading(f"Bereite vor · {self.settings.speed:.2f}x")
 
         threading.Thread(
             target=self._speak_worker, args=(text, lang), name="speak", daemon=True
@@ -151,7 +151,9 @@ class AppController:
                 return  # inzwischen gestoppt worden
 
         if self.settings.show_overlay:
-            self.gui.playing(f"Vorlesen · {lang.upper()}")
+            self.gui.playing(
+                f"Vorlesen · {lang.upper()} · {self.settings.speed:.2f}x"
+            )
 
         try:
             duration = self.audio.play(wav)
