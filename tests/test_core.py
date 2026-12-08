@@ -75,18 +75,38 @@ class TestSelection(unittest.TestCase):
 
         pyperclip.copy("alter Inhalt")
         with patch.object(
-            selection, "_send_copy", lambda: pyperclip.copy("markierter Text")
+            selection, "_send_copy", lambda chord="ctrl+c": pyperclip.copy("markierter Text")
         ):
             result = selection.capture_selection(0.02)
         self.assertEqual(result, "markierter Text")
         self.assertEqual(pyperclip.paste(), "alter Inhalt")
+
+    def test_fallback_chord(self) -> None:
+        from unittest.mock import patch
+
+        import pyperclip
+
+        import selection
+
+        pyperclip.copy("alter Inhalt")
+        used: list[str] = []
+
+        def fake_copy(chord: str) -> None:
+            used.append(chord)
+            if chord == "ctrl+shift+c":
+                pyperclip.copy("Text aus dem Output-Bereich")
+
+        with patch.object(selection, "_send_copy", fake_copy):
+            result = selection.capture_selection(0.02)
+        self.assertEqual(result, "Text aus dem Output-Bereich")
+        self.assertEqual(used[:2], ["ctrl+c", "ctrl+shift+c"])
 
     def test_no_selection(self) -> None:
         from unittest.mock import patch
 
         import selection
 
-        with patch.object(selection, "_send_copy", lambda: None):
+        with patch.object(selection, "_send_copy", lambda chord="ctrl+c": None):
             result = selection.capture_selection(0.02)
         self.assertEqual(result, "")
 

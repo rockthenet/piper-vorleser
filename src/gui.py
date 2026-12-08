@@ -50,9 +50,13 @@ class _Pill:
         self.label.pack(side="left")
         self._after: str | None = None
         self._phase = 0
+        self._text = ""
+        self._loading = False
 
-    def show(self, text: str) -> None:
-        self.label.configure(text=text)
+    def show(self, text: str, loading: bool = False) -> None:
+        self._text = text
+        self._loading = loading
+        self._refresh_label()
         self.win.deiconify()
         self.win.update_idletasks()
         width = self.win.winfo_width()
@@ -71,6 +75,14 @@ class _Pill:
         self._stop_pulse()
         self.win.withdraw()
 
+    def _refresh_label(self) -> None:
+        if self._loading:
+            self.label.configure(text=self._text + "." * (self._phase % 4))
+            self.dot.configure(fg=("#d98b1a", "#f0a848")[self._phase % 2])
+        else:
+            self.label.configure(text=self._text)
+            self.dot.configure(fg=(_ACCENT, "#3fb950")[self._phase % 2])
+
     def _start_pulse(self) -> None:
         self._stop_pulse()
         self._phase = 0
@@ -79,9 +91,9 @@ class _Pill:
     def _tick(self) -> None:
         if not self.win.winfo_viewable():
             return
-        self.dot.configure(fg=(_ACCENT, "#3fb950")[self._phase % 2])
+        self._refresh_label()
         self._phase += 1
-        self._after = self.win.after(380, self._tick)
+        self._after = self.win.after(260 if self._loading else 380, self._tick)
 
     def _stop_pulse(self) -> None:
         if self._after is not None:
@@ -143,6 +155,14 @@ class _SettingsWindow:
         self.autostart = tk.BooleanVar(value=False)
         self.show_overlay = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value="")
+
+        # Overlay und Geschwindigkeit werden sofort gespeichert (auch ohne
+        # Klick auf "Speichern"), damit sich das Tool die Wahl wirklich merkt.
+        self._auto_saving = False
+        self._speed_after: str | None = None
+        self.show_overlay.trace_add("write", self._auto_save_toggles)
+        self.autostart.trace_add("write", self._auto_save_toggles)
+        self.speed.trace_add("write", self._on_speed_change)
 
         main = ttk.Frame(self.win, padding=14)
         main.grid(row=0, column=0, sticky="nsew")
@@ -227,13 +247,37 @@ class _SettingsWindow:
         row += 1
         buttons = ttk.Frame(main)
         buttons.grid(row=row, column=0, columnspan=3, sticky="e", pady=(4, 0))
-        ttk.Button(buttons, text="Abbrechen", command=self.hide).pack(
+        ttk.Button(buttons, text="Schließen", command=self.hide).pack(
             side="right", padx=(6, 0)
         )
         ttk.Button(buttons, text="Speichern", command=self._save).pack(side="right")
 
     def _on_speed(self, value: str) -> None:
         self.speed_label.configure(text=f"{float(value):.2f}x")
+
+    def _auto_save_toggles(self, *_args: object) -> None:
+        if self._auto_saving:
+            return
+        self.controller.apply_settings(
+            {
+                "show_overlay": bool(self.show_overlay.get()),
+                "autostart": bool(self.autostart.get()),
+            }
+        )
+
+    def _on_speed_change(self, *_args: object) -> None:
+        if self._auto_saving:
+            return
+        self._on_speed(str(self.speed.get()))
+        if self._speed_after is not None:
+            self.win.after_cancel(self._speed_after)
+        self._speed_after = self.win.after(400, self._save_speed)
+
+    def _save_speed(self) -> None:
+        self._speed_after = None
+        value = float(self.speed.get())
+        self.controller.apply_settings({"speed": value})
+        self.status.set(f"Geschwindigkeit gespeichert: {value:.2f}x")
 
     def _voice_values(self, lang: str) -> List[str]:
         models = list_models(self.controller.models_dir)
@@ -244,19 +288,23 @@ class _SettingsWindow:
         return values
 
     def _refresh(self, status: str = "") -> None:
-        s = self.controller.settings
-        self.hotkey.set(s.hotkey)
-        self.stop_hotkey.set(s.stop_hotkey)
-        self.language_mode.set(s.language_mode)
-        self.voice_de.set(s.voice_de)
-        self.voice_en.set(s.voice_en)
-        self.speed.set(s.speed)
-        self.speed_label.configure(text=f"{s.speed:.2f}x")
-        self.autostart.set(s.autostart)
-        self.show_overlay.set(s.show_overlay)
-        self.de_combo.configure(values=self._voice_values("de"))
-        self.en_combo.configure(values=self._voice_values("en"))
-        self.status.set(status)
+        self._auto_saving = True
+        try:
+            s = self.controller.settings
+            self.hotkey.set(s.hotkey)
+            self.stop_hotkey.set(s.stop_hotkey)
+            self.language_mode.set(s.language_mode)
+            self.voice_de.set(s.voice_de)
+            self.voice_en.set(s.voice_en)
+            self.speed.set(s.speed)
+            self.speed_label.configure(text=f"{s.speed:.2f}x")
+            self.autostart.set(s.autostart)
+            self.show_overlay.set(s.show_overlay)
+            self.de_combo.configure(values=self._voice_values("de"))
+            self.en_combo.configure(values=self._voice_values("en"))
+            self.status.set(status)
+        finally:
+            self._auto_saving = False
 
     def show(self, status: str = "") -> None:
         self._refresh(status)
@@ -311,6 +359,14 @@ class GuiManager:
     def show(self, text: str) -> None:
         self._queue.put(("show", text))
 
+    def loading(self, text: str) -> None:
+        """Pille mit Lade-Animation, waehrend Piper den Text synthesiert."""
+        self._queue.put(("loading", text))
+
+    def playing(self, text: str) -> None:
+        """Pille wechselt in den Vorlese-Zustand."""
+        self._queue.put(("playing", text))
+
     def hide(self) -> None:
         self._queue.put(("hide", None))
 
@@ -345,6 +401,10 @@ class GuiManager:
                 try:
                     if kind == "show":
                         pill.show(str(payload))
+                    elif kind == "loading":
+                        pill.show(str(payload), loading=True)
+                    elif kind == "playing":
+                        pill.show(str(payload), loading=False)
                     elif kind == "hide":
                         pill.hide()
                     elif kind == "toast":

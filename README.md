@@ -46,7 +46,14 @@ notwendig, weil sonst beim simulierten `Strg+C` noch `Alt` anliegen wuerde und
 beim Zielprogramm `Alt+Strg+C` statt `Strg+C` ankäme. Der Stopp-Hotkey feuert
 sofort beim Druecken.
 
-Waehrend des Vorlesens erscheint eine kleine pulsierende Pille in der Naehe des Mauszeigers. Die zwischenzeitlich veraenderte Zwischenablage wird nach dem Kopieren wiederhergestellt.
+Waehrend des Vorlesens erscheint eine kleine pulsierende Pille in der Naehe des Mauszeigers:
+
+- **„Bereite vor …“** mit Lade-Animation, solange Piper den Text synthesiert (bei laengeren Texten deutlicher sichtbar)
+- **„Vorlesen · DE/EN“**, sobald die Stimme einsetzt
+
+Die Pille laesst sich in den Einstellungen dauerhaft abschalten; die Wahl wird sofort gespeichert. Genau wie die Sprechgeschwindigkeit – der Slider merkt sich seinen Wert automatisch (mit kurzer Verzoegerung). Die Zwischenablage wird nach dem Kopieren wiederhergestellt.
+
+Falls der Tastaturfokus nicht bei der Markierung liegt (z. B. OpenCode: Output markieren, Fokus bleibt im Input-Feld), probiert das Tool nacheinander `Strg+C`, `Strg+Shift+C` und `Strg+Einfg`, bis die Zwischenablage wirklich den markierten Text enthaelt.
 
 ## Installation (Entwicklung)
 
