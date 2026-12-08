@@ -113,7 +113,7 @@ class HotkeyManager:
                 if action == "stop":
                     callbacks.append(self._on_stop)
         for callback in callbacks:
-            _safe_call(callback)
+            _dispatch(callback)
 
     def _on_release(self, key: object) -> None:
         name = normalize_key(key)
@@ -130,7 +130,16 @@ class HotkeyManager:
                     if action == "primary":
                         callbacks.append(self._on_primary)
         for callback in callbacks:
-            _safe_call(callback)
+            _dispatch(callback)
+
+
+def _dispatch(callback: Callable[[], None]) -> None:
+    """Callback ausserhalb des Hook-Threads ausfuehren.
+
+    Der Hook-Thread muss sofort zurueckkehren, sonst bleibt das simulierte
+    Strg+C im Low-Level-Keyboard-Hook haengen und kommt zu spaet an.
+    """
+    threading.Thread(target=_safe_call, args=(callback,), daemon=True).start()
 
 
 def _safe_call(callback: Callable[[], None]) -> None:

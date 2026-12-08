@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import sys
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -128,6 +129,12 @@ class TestHotkeys(unittest.TestCase):
             self.skipTest("pynput nicht installiert")
 
         events: list[str] = []
+
+        def wait_for(count: int) -> None:
+            deadline = time.monotonic() + 2
+            while len(events) < count and time.monotonic() < deadline:
+                time.sleep(0.01)
+
         manager = HotkeyManager(
             "alt+r",
             "alt+q",
@@ -142,6 +149,7 @@ class TestHotkeys(unittest.TestCase):
         manager._on_release(KeyCode(char="r"))
         self.assertEqual(events, [])
         manager._on_release(Key.alt_l)
+        wait_for(1)
         self.assertEqual(events, ["read"])
 
         # Tastenauto-Wiederholung waehrend des Haltens darf nicht erneut feuern.
@@ -150,11 +158,13 @@ class TestHotkeys(unittest.TestCase):
         manager._on_press(KeyCode(char="r"))
         manager._on_release(KeyCode(char="r"))
         manager._on_release(Key.alt_l)
+        wait_for(2)
         self.assertEqual(events, ["read", "read"])
 
         # Der Stopp-Hotkey feuert sofort beim Druecken.
         manager._on_press(Key.alt_l)
         manager._on_press(KeyCode(char="q"))
+        wait_for(3)
         self.assertEqual(events[-1], "stop")
 
 
