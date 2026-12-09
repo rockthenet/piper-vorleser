@@ -54,8 +54,8 @@ Zusaetzlich auswaehlbar (Piper): `de_DE-thorsten-high`, `de_DE-thorsten_emotiona
 | Voice | Lizenz | Quelle |
 |---|---|---|
 | `kokoro-df-kerstin` | Apache 2.0 / CC0 | https://huggingface.co/crane-local-ai/Kokoro-82M-v1.0-German-ONNX |
-| `kokoro-df-victoria` | Apache 2.0 (synthetische Sprecherin) | https://huggingface.co/soniqo/Kokoro-82M-German-Victoria-ONNX |
-| `kokoro-dm-martin` | Apache 2.0 (synthetischer Sprecher) | https://huggingface.co/soniqo/Kokoro-82M-German-Martin-ONNX |
+| `kokoro-df-victoria` | Apache 2.0 (synthetische Sprecherin) | https://huggingface.co/Benjamin-Wegener/kokoro-german-victoria-onnx-int8 (Basis: https://huggingface.co/kikiri-tts/kikiri-german-victoria) |
+| `kokoro-dm-martin` | Apache 2.0 (synthetischer Sprecher) | https://huggingface.co/miro-dietiker/kokoro-de-martin (Basis: https://huggingface.co/kikiri-tts/kikiri-german-martin) |
 | Kokoro-Basismodell | Apache 2.0 | https://huggingface.co/hexgrad/Kokoro-82M |
 | Trainings-Rezept `kikiri-tts` | Apache 2.0 | https://github.com/semidark/kokoro-deutsch |
 

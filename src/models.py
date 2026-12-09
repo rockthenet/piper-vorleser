@@ -63,20 +63,24 @@ VOICE_CATALOG: Dict[str, Dict[str, str]] = {
         "base": "https://huggingface.co/crane-local-ai/Kokoro-82M-v1.0-German-ONNX/resolve/main/",
         "files": "onnx/model.onnx|voices/df_kerstin.bin",
         "voice": "df_kerstin",
+        "model": "model.onnx",
     },
     "kokoro-df-victoria": {
         "engine": "kokoro", "lang": "de", "label": "Kokoro Victoria – weiblich, synthetisch",
         "license": "Apache 2.0", "quality": "kokoro",
-        "base": "https://huggingface.co/soniqo/Kokoro-82M-German-Victoria-ONNX/resolve/main/",
-        "files": "kokoro-e2e.onnx|kokoro-e2e.onnx.data|voices/df_victoria.bin",
+        "base": "https://huggingface.co/Benjamin-Wegener/kokoro-german-victoria-onnx-int8/resolve/main/",
+        "files": "model.int8.onnx|voices.bin|tokens.txt",
         "voice": "df_victoria",
+        "model": "model.int8.onnx",
     },
     "kokoro-dm-martin": {
         "engine": "kokoro", "lang": "de", "label": "Kokoro Martin – männlich, ruhig",
         "license": "Apache 2.0", "quality": "kokoro",
-        "base": "https://huggingface.co/soniqo/Kokoro-82M-German-Martin-ONNX/resolve/main/",
-        "files": "kokoro-e2e.onnx|kokoro-e2e.onnx.data|voices/dm_martin.bin",
+        "base": "https://huggingface.co/miro-dietiker/kokoro-de-martin/resolve/main/",
+        "archive": "kokoro-de-martin.tar.bz2",
+        "files": "model.onnx|voices.bin|tokens.txt",
         "voice": "dm_martin",
+        "model": "model.onnx",
     },
     # ------------------------------ Englisch --------------------------------
     "en_US-kristin-medium": {
@@ -128,6 +132,12 @@ def kokoro_dir(directory: Path, name: str) -> Path:
     return directory / name
 
 
+def kokoro_model_name(name: str) -> str:
+    """Dateiname des ONNX-Modells (unterschiedlich je nach Release)."""
+    info = voice_info(name) or {}
+    return str(info.get("model", "model.onnx"))
+
+
 def has_model(directory: Path, name: str) -> bool:
     if not name:
         return False
@@ -135,8 +145,9 @@ def has_model(directory: Path, name: str) -> bool:
         # Kokoro-Modelle liegen stabil im Benutzerprofil (portable Pfade mit
         # Leerzeichen können im gefrorenen Exe Probleme machen).
         targets = (kokoro_dir(directory, name), appdata_dir() / "models" / name)
+        model_name = kokoro_model_name(name)
         return any(
-            (target / "model.onnx").exists() and (target / "voices.npz").exists()
+            (target / model_name).exists() and (target / "voices.npz").exists()
             for target in targets
         )
     return (directory / f"{name}.onnx").exists()
@@ -191,28 +202,69 @@ def _download_file(url: str, target: Path, on_status: Callable[[str], None]) -> 
 def _download_kokoro(
     name: str, directory: Path, on_status: Callable[[str], None]
 ) -> str:
+    import json
+    import tarfile
+
     import numpy as np
 
     info = VOICE_CATALOG[name]
-    # Immer ins Benutzerprofil:_portable Pfade mit Leerzeichen können im
+    # Immer ins Benutzerprofil: portable Pfade mit Leerzeichen können im
     # gefrorenen Exe beim Laden des ONNX-Modells Ärger machen.
     target = appdata_dir() / "models" / name
     target.mkdir(parents=True, exist_ok=True)
+    wanted = {Path(item).name for item in info["files"].split("|")}
 
-    for relative in info["files"].split("|"):
-        destination = target / Path(relative).name
-        # 0-Byte-Dateien abgebrochener Downloads nicht als fertig ansehen.
-        if not destination.exists() or destination.stat().st_size < 1024:
-            _download_file(info["base"] + relative, destination, on_status)
+    archive_name = info.get("archive")
+    if archive_name:
+        archive_path = target / archive_name
+        if not archive_path.exists() or archive_path.stat().st_size < 1024:
+            _download_file(info["base"] + archive_name, archive_path, on_status)
+        on_status(f"{name} wird entpackt …")
+        with tarfile.open(archive_path, "r:bz2") as archive:
+            for member in archive.getmembers():
+                if Path(member.name).name in wanted and member.isfile():
+                    member.name = Path(member.name).name
+                    archive.extract(member, target, filter="data")
+        archive_path.unlink(missing_ok=True)
+    else:
+        for relative in info["files"].split("|"):
+            destination = target / Path(relative).name
+            # 0-Byte-Dateien abgebrochener Downloads nicht als fertig ansehen.
+            if not destination.exists() or destination.stat().st_size < 1024:
+                _download_file(info["base"] + relative, destination, on_status)
 
-    voice_file = target / f"{info['voice']}.bin"
+    voice_file = next(
+        (candidate for candidate in
+         (target / f"{info['voice']}.bin", target / "voices.bin")
+         if candidate.exists()),
+        None,
+    )
+    if voice_file is None:
+        raise FileNotFoundError(f"Keine Voice-Datei für {name} gefunden")
+
     npz_path = target / "voices.npz"
     if not npz_path.exists() or npz_path.stat().st_size < 1024:
         raw = np.fromfile(voice_file, dtype=np.float32)
-        # Style-Packs sind [510, 1, 256]; kokoro-onnx indiziert die erste
-        # Dimension und erwartet dadurch einen 2D-Vektor [1, 256].
+        # Style-Packs sind [510, 1, 256] bzw. [510, 256]; kokoro-onnx
+        # indiziert die erste Dimension und braucht dadurch [1, 256] pro Zeile.
         raw = raw.reshape(-1, 1, 256)
         np.savez(npz_path, **{info["voice"]: raw})
+
+    tokens_file = target / "tokens.txt"
+    vocab_path = target / "vocab.json"
+    if tokens_file.exists() and not vocab_path.exists():
+        vocab: dict[str, int] = {}
+        for line in tokens_file.read_text(encoding="utf-8").splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    vocab[parts[0]] = int(parts[1])
+                except ValueError:
+                    continue
+        if vocab:
+            vocab_path.write_text(
+                json.dumps({"vocab": vocab}, ensure_ascii=False), encoding="utf-8"
+            )
     on_status(f"{name} bereit")
     return name
 

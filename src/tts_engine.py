@@ -9,7 +9,7 @@ import wave
 from pathlib import Path
 from typing import Dict
 
-from models import kokoro_dir, voice_info
+from models import kokoro_dir, kokoro_model_name, voice_info
 from paths import models_dir
 
 log = logging.getLogger(__name__)
@@ -49,16 +49,21 @@ class _KokoroSpeaker:
         info = voice_info(name) or {}
         target = target or kokoro_dir(directory, name)
         self.voice_name = str(info.get("voice", "df_kerstin"))
-        model_file = target / "model.onnx"
+        model_file = target / kokoro_model_name(name)
         log.info(
-            "Kokoro-Modellpfad: %s (vorhanden=%s)", target, model_file.exists()
+            "Kokoro-Modellpfad: %s (vorhanden=%s)", model_file, model_file.exists()
         )
         import onnxruntime as rt
 
         session = rt.InferenceSession(
-            str(target / "model.onnx"), providers=["CPUExecutionProvider"]
+            str(model_file), providers=["CPUExecutionProvider"]
         )
-        engine = Kokoro.from_session(session, str(target / "voices.npz"))
+        vocab_path = target / "vocab.json"
+        engine = Kokoro.from_session(
+            session,
+            str(target / "voices.npz"),
+            vocab_config=str(vocab_path) if vocab_path.exists() else None,
+        )
         # Style-Packs muessen [n, 1, 256] sein, damit kokoro-onnx beim
         # Indizieren einen 2D-Vektor an das Modell gibt.
         archive = np.load(str(target / "voices.npz"))
@@ -114,13 +119,14 @@ class TTSEngine:
         log.info("Lade %s-Stimme %s (%s)", engine, voice_name, lang)
         if engine == "kokoro":
             target = kokoro_dir(self.directory, voice_name)
-            if not (target / "model.onnx").exists():
+            model_name = kokoro_model_name(voice_name)
+            if not (target / model_name).exists():
                 # Portable Pfade mit Leerzeichen können im gefrorenen Exe
                 # Probleme machen — dann das Benutzerprofil verwenden.
                 from paths import appdata_dir
 
                 fallback = appdata_dir() / "models" / voice_name
-                if (fallback / "model.onnx").exists():
+                if (fallback / model_name).exists():
                     target = fallback
             speaker = _KokoroSpeaker(self.directory, voice_name, target)
         else:
