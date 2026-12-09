@@ -1,10 +1,11 @@
-"""Voice-Modelle: Erkennung, Download, Standardbelegung."""
+"""Voice-Katalog, Erkennung, Download und Standardbelegung."""
 
 from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
+from urllib.request import Request, urlopen
 
 log = logging.getLogger(__name__)
 
@@ -12,6 +13,104 @@ DEFAULT_VOICES: Dict[str, str] = {
     "de": "de_DE-kerstin-medium",
     "en": "en_US-kristin-medium",
 }
+
+# Alle zur Auswahl stehenden Stimmen. 'engine' entscheidet, welche Engine sie
+# synthetisiert (piper = onnx-Datei, kokoro = eigenes Modellverzeichnis).
+VOICE_CATALOG: Dict[str, Dict[str, str]] = {
+    # ---------------------------- Deutsch (Piper) ----------------------------
+    "de_DE-kerstin-medium": {
+        "engine": "piper", "lang": "de", "label": "Kerstin – weiblich, ruhig (Standard)",
+        "license": "MIT / CC0", "quality": "medium",
+    },
+    "de_DE-thorsten-medium": {
+        "engine": "piper", "lang": "de", "label": "Thorsten – männlich, klar",
+        "license": "MIT / CC0", "quality": "medium",
+    },
+    "de_DE-thorsten-high": {
+        "engine": "piper", "lang": "de", "label": "Thorsten High – männlich, hochwertig",
+        "license": "MIT / CC0", "quality": "high",
+    },
+    "de_DE-thorsten_emotional-medium": {
+        "engine": "piper", "lang": "de", "label": "Thorsten Emotional – männlich, expressiv",
+        "license": "MIT / CC0", "quality": "medium",
+    },
+    "de_DE-mls-medium": {
+        "engine": "piper", "lang": "de", "label": "MLS – 236 Sprecher, viel Auswahl",
+        "license": "MIT / CC BY 4.0", "quality": "medium",
+    },
+    "de_DE-ramona-low": {
+        "engine": "piper", "lang": "de", "label": "Ramona – weiblich",
+        "license": "MIT / M-AILABS BSD-artig", "quality": "low",
+    },
+    "de_DE-eva_k-x_low": {
+        "engine": "piper", "lang": "de", "label": "Eva K – weiblich, sehr sparsam",
+        "license": "MIT / M-AILABS BSD-artig", "quality": "x-low",
+    },
+    "de_DE-karlsson-low": {
+        "engine": "piper", "lang": "de", "label": "Karlsson – männlich",
+        "license": "MIT / M-AILABS BSD-artig", "quality": "low",
+    },
+    "de_DE-pavoque-low": {
+        "engine": "piper", "lang": "de", "label": "Pavoque – männlich",
+        "license": "MIT", "quality": "low",
+    },
+    # ---------------------------- Deutsch (Kokoro) ---------------------------
+    "kokoro-df-kerstin": {
+        "engine": "kokoro", "lang": "de", "label": "Kokoro Kerstin – weiblich, warm",
+        "license": "Apache 2.0 / CC0", "quality": "kokoro",
+        "base": "https://huggingface.co/crane-local-ai/Kokoro-82M-v1.0-German-ONNX/resolve/main/",
+        "files": "onnx/model.onnx|voices/df_kerstin.bin",
+        "voice": "df_kerstin",
+    },
+    "kokoro-df-victoria": {
+        "engine": "kokoro", "lang": "de", "label": "Kokoro Victoria – weiblich, synthetisch",
+        "license": "Apache 2.0", "quality": "kokoro",
+        "base": "https://huggingface.co/soniqo/Kokoro-82M-German-Victoria-ONNX/resolve/main/",
+        "files": "kokoro-e2e.onnx|kokoro-e2e.onnx.data|voices/df_victoria.bin",
+        "voice": "df_victoria",
+    },
+    "kokoro-dm-martin": {
+        "engine": "kokoro", "lang": "de", "label": "Kokoro Martin – männlich, ruhig",
+        "license": "Apache 2.0", "quality": "kokoro",
+        "base": "https://huggingface.co/soniqo/Kokoro-82M-German-Martin-ONNX/resolve/main/",
+        "files": "kokoro-e2e.onnx|kokoro-e2e.onnx.data|voices/dm_martin.bin",
+        "voice": "dm_martin",
+    },
+    # ------------------------------ Englisch --------------------------------
+    "en_US-kristin-medium": {
+        "engine": "piper", "lang": "en", "label": "Kristin – weiblich (Standard)",
+        "license": "MIT / Public Domain", "quality": "medium",
+    },
+    "en_US-amy-medium": {
+        "engine": "piper", "lang": "en", "label": "Amy – weiblich",
+        "license": "MIT / CC BY 4.0", "quality": "medium",
+    },
+    "en_US-libritts_r-medium": {
+        "engine": "piper", "lang": "en", "label": "LibriTTS-R – weiblich",
+        "license": "MIT / CC BY 4.0", "quality": "medium",
+    },
+    "en_GB-cori-medium": {
+        "engine": "piper", "lang": "en", "label": "Cori – britisch, weiblich",
+        "license": "MIT / Public Domain", "quality": "medium",
+    },
+    "en_US-lessac-medium": {
+        "engine": "piper", "lang": "en", "label": "Lessac – männlich (Forschungslizenz!)",
+        "license": "MIT / Blizzard research-only", "quality": "medium",
+    },
+}
+
+
+def voice_info(name: str) -> Optional[Dict[str, str]]:
+    return VOICE_CATALOG.get(name)
+
+
+def voices_for(lang: str) -> List[str]:
+    return [name for name, info in VOICE_CATALOG.items() if info["lang"] == lang]
+
+
+def is_kokoro(name: str) -> bool:
+    info = voice_info(name)
+    return bool(info and info["engine"] == "kokoro")
 
 
 def _download_voice_func():
@@ -23,27 +122,90 @@ def _download_voice_func():
     return download_voice
 
 
+def kokoro_dir(directory: Path, name: str) -> Path:
+    return directory / name
+
+
+def has_model(directory: Path, name: str) -> bool:
+    if not name:
+        return False
+    if is_kokoro(name):
+        target = kokoro_dir(directory, name)
+        return (target / "model.onnx").exists() and (target / "voices.npz").exists()
+    return (directory / f"{name}.onnx").exists()
+
+
 def list_models(directory: Path) -> List[Dict[str, object]]:
-    """Gibt alle im Modelverzeichnis gefundenen Stimmen zurueck."""
+    """Gibt alle installierten Stimmen zurueck (Piper + Kokoro)."""
     result: List[Dict[str, object]] = []
     if not directory.exists():
         return result
-    for model in sorted(directory.glob("*.onnx")):
-        name = model.stem
-        lang = "de" if name.startswith("de") else "en" if name.startswith("en") else "?"
+    for name, info in VOICE_CATALOG.items():
+        if not has_model(directory, name):
+            continue
+        if is_kokoro(name):
+            size = sum(
+                f.stat().st_size for f in kokoro_dir(directory, name).iterdir()
+                if f.is_file()
+            )
+        else:
+            size = (directory / f"{name}.onnx").stat().st_size
         result.append(
             {
                 "name": name,
-                "lang": lang,
-                "path": model,
-                "size_mb": round(model.stat().st_size / (1024 * 1024), 1),
+                "lang": info["lang"],
+                "engine": info["engine"],
+                "label": info["label"],
+                "size_mb": round(size / (1024 * 1024), 1),
             }
         )
     return result
 
 
-def has_model(directory: Path, name: str) -> bool:
-    return bool(name) and (directory / f"{name}.onnx").exists()
+def _download_file(url: str, target: Path, on_status: Callable[[str], None]) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    request = Request(url, headers={"User-Agent": "PiperTray-VoiceDownload"})
+    with urlopen(request, timeout=180) as response:
+        total = int(response.headers.get("Content-Length", 0))
+        done = 0
+        with open(target, "wb") as handle:
+            while True:
+                chunk = response.read(256 * 1024)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                done += len(chunk)
+                if total:
+                    on_status(
+                        f"{target.name}: {int(done / total * 100)} %"
+                    )
+
+
+def _download_kokoro(
+    name: str, directory: Path, on_status: Callable[[str], None]
+) -> str:
+    import numpy as np
+
+    info = VOICE_CATALOG[name]
+    target = kokoro_dir(directory, name)
+    target.mkdir(parents=True, exist_ok=True)
+
+    for relative in info["files"].split("|"):
+        destination = target / Path(relative).name
+        # 0-Byte-Dateien abgebrochener Downloads nicht als fertig ansehen.
+        if not destination.exists() or destination.stat().st_size < 1024:
+            _download_file(info["base"] + relative, destination, on_status)
+
+    voice_file = target / f"{info['voice']}.bin"
+    npz_path = target / "voices.npz"
+    if not npz_path.exists() or npz_path.stat().st_size < 1024:
+        raw = np.fromfile(voice_file, dtype=np.float32)
+        # Style-Packs sind [510, 1, 256]; kokoro-onnx indiziert die erste
+        # Dimension und erwartet dadurch einen 2D-Vektor [1, 256].
+        raw = raw.reshape(-1, 1, 256)
+        np.savez(npz_path, **{info["voice"]: raw})
+    on_status(f"{name} bereit")
+    return name
 
 
 def download_voice(
@@ -51,14 +213,15 @@ def download_voice(
     directory: Path,
     on_status: Callable[[str], None] | None = None,
 ) -> str:
-    """Laedt ein Piper-Voice (onnx + onnx.json) herunter. Gibt den evtl. umbenannten Namen zurueck."""
-    if on_status:
-        on_status(f"Lade {name} …")
+    """Laedt eine Stimme herunter und gibt ihren (evtl. korrigierten) Namen zurueck."""
+    status = on_status or (lambda _text: None)
     directory.mkdir(parents=True, exist_ok=True)
+    if is_kokoro(name):
+        return _download_kokoro(name, directory, status)
+    status(f"Lade {name} …")
     func = _download_voice_func()
     current = func(name, directory)
-    if on_status:
-        on_status(f"{current} bereit")
+    status(f"{current} bereit")
     return current
 
 

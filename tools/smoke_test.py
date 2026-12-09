@@ -43,10 +43,17 @@ def configured_hotkeys() -> tuple[str, str]:
 
 
 def send_combo(keyboard: Controller, combo: str) -> None:
+    # Evt. haengengebliebene Modifier loesen (z. B. nach abgebrochenen Tests).
+    for modifier in (Key.alt_l, Key.ctrl_l, Key.shift_l):
+        keyboard.release(modifier)
     tokens = [token.lower() for token in combo.replace(" ", "").split("+") if token]
     modifiers = [_MODIFIER_KEYS[t] for t in tokens[:-1] if t in _MODIFIER_KEYS]
     main = tokens[-1]
-    key = _SPECIAL_KEYS.get(main, main)
+    key = _SPECIAL_KEYS.get(main)
+    if key is None and len(main) == 1 and main.isalnum():
+        key = KeyCode.from_vk(ord(main.upper()))
+    if key is None:
+        key = main
     for modifier in modifiers:
         keyboard.press(modifier)
     try:

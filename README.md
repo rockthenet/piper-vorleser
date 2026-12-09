@@ -89,13 +89,6 @@ In `%APPDATA%\PiperTray\config.json` (oder ueber das Fenster):
 |---|---|---|
 | `hotkey` | `alt+r` | Vorlesen / Stopp (Toggle) |
 | `stop_hotkey` | `alt+q` | reiner Stopp-Hotkey |
-
-Die beiden Hotkey-Felder im Einstellungsfenster muss man nicht mehr von Hand
-tippen: **ins Feld klicken, gewünschte Tastenkombination drücken** – das Tool
-erkennt sie automatisch und schreibt sie als `alt+r`, `ctrl+shift+f9` usw.
-`Esc` bricht die Aufnahme ab. Während der Aufnahme werden die Hotkeys kurz
-abgemeldet, damit die gerade neu zu belegende Kombination nichts auslöst.
-Danach einfach auf **Speichern** klicken.
 | `language_mode` | `auto` | `auto`, `de` oder `en` |
 | `voice_de` / `voice_en` | `de_DE-kerstin-medium` / `en_US-kristin-medium` | Piper-Voice-Name (DE = ruhige Frauenstimme) |
 | `volume` | `1.0` | Ausgabelautstärke 0.5–2.0 (über 1 kann clippen) |
@@ -104,6 +97,29 @@ Danach einfach auf **Speichern** klicken.
 | `show_overlay` | `true` | Pille waehrend der Wiedergabe |
 | `clipboard_delay` | `0.15` | Wartezeit nach dem simulierten Strg+C |
 | `max_chars` | `4000` | Maximale Zeichen pro Aufruf |
+
+Die beiden Hotkey-Felder im Einstellungsfenster muss man nicht mehr von Hand
+tippen: **ins Feld klicken, gewünschte Tastenkombination drücken** – das Tool
+erkennt sie automatisch. `Esc` bricht die Aufnahme ab. Danach auf **Speichern** klicken.
+
+### Stimmen auswählen
+Die Dropdowns listen **alle verfügbaren Stimmen** – Piper (DE: Kerstin, Thorsten,
+Thorsten High/Emotional, MLS mit 236 Sprechern, Ramona, Eva K, Karlsson, Pavoque;
+EN: Kristin, Amy, LibriTTS-R, Cori, Lessac) und optional Kokoro (Kerstin, Victoria,
+Martin). Jede Stimme lässt sich über den **laden**-Button neben dem Feld einzeln
+herunterladen; Piper-Modelle liegen als `.onnx`, Kokoro-Modelle in einem eigenen
+Unterordner. Die Auswahl wird beim Speichern übernommen und beim nächsten Start
+geladen.
+
+> Hinweis: `en_US-lessac-medium` ist nur der Vollständigkeit halber gelistet und
+> hat eine reine Forschungs lizenz im Trainingsdatensatz – für öffentliche
+> Distribution nicht empfohlen.
+
+### Auto-Update
+Im Einstellungsfenster gibt es einen Button **Nach Update suchen**. Er fragt die
+GitHub-Releases ab. Ist eine neuere Version vorhanden, kannst du den Download
+bestätigen; das Tool lädt das aktuelle ZIP, entpackt es, beendet sich und startet
+sich über ein kleines Update-Batch automatisch neu.
 
 Hotkey-Schreibweise: `alt+r`, `ctrl+shift+r`, `f9`, `esc`. Der Hotkey wird
 ueber die Windows-API `RegisterHotKey` **systemweit** registriert. Das bedeutet:

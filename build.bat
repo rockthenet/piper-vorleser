@@ -20,6 +20,9 @@ pyinstaller --noconfirm --clean --onedir --windowed ^
   --collect-all piper_tts ^
   --collect-all piper_phonemize ^
   --collect-all langid ^
+  --collect-all kokoro_onnx ^
+  --collect-all espeakng_loader ^
+  --collect-all phonemizer ^
   --hidden-import=piper_tts.download_voices ^
   src\main.py
 

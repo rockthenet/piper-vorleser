@@ -43,6 +43,24 @@ heruntergeladen. Quelle: https://huggingface.co/rhasspy/piper-voices
 | `de_DE-thorsten-medium` (alternativ) | MIT | Thorsten-Voice, **CC0** | https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/thorsten/medium/MODEL_CARD |
 | `en_US-kristin-medium` | MIT | LibriVox, **Public Domain** | https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/kristin/medium/MODEL_CARD |
 
+Zusaetzlich auswaehlbar (Piper): `de_DE-thorsten-high`, `de_DE-thorsten_emotional-medium`,
+`de_DE-mls-medium` (CC BY 4.0, 236 Sprecher), `de_DE-ramona-low`, `de_DE-eva_k-x_low`,
+`de_DE-karlsson-low`, `de_DE-pavoque-low`, `en_US-amy-medium`,
+`en_US-libritts_r-medium`, `en_GB-cori-medium`, `en_US-lessac-medium`
+(letzteres mit research-only Trainingsdaten – nur zur Vollstaendigkeit gelistet).
+
+### Kokoro-82M (optionale zweite Engine)
+
+| Voice | Lizenz | Quelle |
+|---|---|---|
+| `kokoro-df-kerstin` | Apache 2.0 / CC0 | https://huggingface.co/crane-local-ai/Kokoro-82M-v1.0-German-ONNX |
+| `kokoro-df-victoria` | Apache 2.0 (synthetische Sprecherin) | https://huggingface.co/soniqo/Kokoro-82M-German-Victoria-ONNX |
+| `kokoro-dm-martin` | Apache 2.0 (synthetischer Sprecher) | https://huggingface.co/soniqo/Kokoro-82M-German-Martin-ONNX |
+| Kokoro-Basismodell | Apache 2.0 | https://huggingface.co/hexgrad/Kokoro-82M |
+| Trainings-Rezept `kikiri-tts` | Apache 2.0 | https://github.com/semidark/kokoro-deutsch |
+
+`kokoro-onnx` (Apache 2.0 / MIT): https://github.com/thewh1teagle/kokoro-onnx
+
 **Hinweis:** Die zuerst verwendete englische Stimme `en_US-lessac-medium` hat
 ein MIT-modellifiziertes Modell, basiert aber auf dem Blizzard-2013-Datensatz
 mit einer **reinen Forschungs Lizenz** (CSTR/University of Edinburgh). Sie wurde

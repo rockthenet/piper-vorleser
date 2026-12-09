@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import threading
 from typing import TYPE_CHECKING, Any, Dict
 
@@ -17,6 +18,7 @@ from language import detect_language
 from paths import models_dir
 from selection import capture_selection
 from tts_engine import TTSEngine
+from updater import latest_release, prepare_update, update_available
 
 if TYPE_CHECKING:
     from tray_app import TrayApp
@@ -277,6 +279,69 @@ class AppController:
             self.settings.autostart = desired
             ConfigStore.save(self.settings)
         self._notify(message)
+
+    # ---------------------------------------------------------------- Update
+
+    def check_update_async(self) -> None:
+        threading.Thread(target=self._check_update, name="update-check", daemon=True).start()
+
+    def _check_update(self) -> None:
+        assert self.gui is not None
+        try:
+            release = latest_release()
+            if update_available(release):
+                self.gui.ask_update(str(release.get("tag_name", "")), release)
+                self._notify(f"Update verfügbar: {release.get('tag_name')}")
+            else:
+                self.gui.update_status("Du nutzt die neueste Version.")
+        except Exception as exc:
+            log.exception("Update-Prüfung fehlgeschlagen")
+            self.gui.update_status(f"Update-Prüfung fehlgeschlagen: {exc}")
+
+    def perform_update_async(self, release: dict) -> None:
+        threading.Thread(
+            target=self._perform_update, args=(release,), name="update-install", daemon=True
+        ).start()
+
+    def _perform_update(self, release: dict) -> None:
+        try:
+            batch = prepare_update(release, self._notify)
+            subprocess.Popen(["cmd", "/c", str(batch)])
+            self.quit()
+        except Exception as exc:
+            log.exception("Update-Installation fehlgeschlagen")
+            if self.gui is not None:
+                self.gui.update_status(f"Update fehlgeschlagen: {exc}")
+
+    def download_voice_async(self, lang: str) -> None:
+        threading.Thread(
+            target=self._download_voice_worker,
+            args=(lang,),
+            name="voice-download",
+            daemon=True,
+        ).start()
+
+    def _download_voice_worker(self, lang: str) -> None:
+        name = getattr(self.settings, f"voice_{lang}", "")
+        if not name:
+            return
+        if models.has_model(self.models_dir, name):
+            self._notify(f"{name} ist bereits installiert")
+        else:
+            try:
+                models.download_voice(name, self.models_dir, self._notify)
+            except Exception as exc:
+                log.exception("Download %s fehlgeschlagen", name)
+                self._notify(f"Download {name} fehlgeschlagen: {exc}")
+                return
+        try:
+            self.tts.load(lang, name)
+            self._notify(f"{lang.upper()}-Stimme aktiv: {name}")
+        except Exception as exc:
+            log.exception("Stimme %s konnte nicht geladen werden", name)
+            self._notify(f"Stimme {name} konnte nicht geladen werden: {exc}")
+        if self.gui is not None:
+            self.gui.models_changed()
 
     def download_models_async(self) -> None:
         def work() -> None:

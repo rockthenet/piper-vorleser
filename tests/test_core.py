@@ -56,6 +56,27 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(s.language_mode, "auto")
 
 
+class TestUpdater(unittest.TestCase):
+    def test_version_compare(self) -> None:
+        from updater import update_available, version_tuple
+
+        self.assertEqual(version_tuple("v0.03"), (0, 3))
+        self.assertTrue(version_tuple("v0.04") > version_tuple("v0.03"))
+        self.assertTrue(update_available({"tag_name": "v99.0"}))
+        self.assertFalse(update_available({"tag_name": "v0.01"}))
+
+    def test_release_asset(self) -> None:
+        from updater import release_asset
+
+        release = {
+            "assets": [
+                {"name": "source.tar.gz"},
+                {"name": "PiperTray-v0.04.zip", "browser_download_url": "https://example.com/x"},
+            ]
+        }
+        self.assertEqual(release_asset(release)["name"], "PiperTray-v0.04.zip")
+
+
 class TestAudio(unittest.TestCase):
     def test_wav_duration(self) -> None:
         from audio import wav_duration

@@ -11,13 +11,14 @@ import logging
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 from typing import TYPE_CHECKING, Any, Callable, Dict, List
 
 from hotkeys import normalize_key
-from models import list_models
+from models import list_models, voices_for
 from pynput import keyboard as pynput_keyboard
 from PIL import Image, ImageDraw, ImageFont
+from version import VERSION
 
 if TYPE_CHECKING:
     from app import AppController
@@ -305,16 +306,22 @@ class _SettingsWindow:
         ).grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
         row += 1
         ttk.Label(main, text="Stimme DE:").grid(row=row, column=0, sticky="w", pady=3)
-        self.de_combo = ttk.Combobox(main, textvariable=self.voice_de, width=30)
-        self.de_combo.grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        self.de_combo = ttk.Combobox(main, textvariable=self.voice_de, width=28)
+        self.de_combo.grid(row=row, column=1, sticky="w", pady=3)
+        ttk.Button(main, text="laden", command=lambda: self._download("de")).grid(
+            row=row, column=2, sticky="e", pady=3
+        )
         row += 1
         ttk.Label(main, text="Stimme EN:").grid(row=row, column=0, sticky="w", pady=3)
-        self.en_combo = ttk.Combobox(main, textvariable=self.voice_en, width=30)
-        self.en_combo.grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
+        self.en_combo = ttk.Combobox(main, textvariable=self.voice_en, width=28)
+        self.en_combo.grid(row=row, column=1, sticky="w", pady=3)
+        ttk.Button(main, text="laden", command=lambda: self._download("en")).grid(
+            row=row, column=2, sticky="e", pady=3
+        )
         row += 1
-        ttk.Button(
-            main, text="Standardstimmen herunterladen", command=self._download
-        ).grid(row=row, column=1, columnspan=2, sticky="w", pady=(2, 4))
+        ttk.Label(
+            main, text="Alle aufgeführten Stimmen sind auswählbar; bei Bedarf einzeln laden."
+        ).grid(row=row, column=0, columnspan=3, sticky="w")
         row += 1
 
         ttk.Separator(main).grid(row=row, column=0, columnspan=3, sticky="ew", pady=8)
@@ -360,6 +367,21 @@ class _SettingsWindow:
         ttk.Checkbutton(
             main, text="Overlay-Pille anzeigen", variable=self.show_overlay
         ).grid(row=row, column=0, columnspan=3, sticky="w", pady=2)
+        row += 1
+
+        ttk.Separator(main).grid(row=row, column=0, columnspan=3, sticky="ew", pady=8)
+        row += 1
+        ttk.Label(main, text="Update", font=("Segoe UI", 9, "bold")).grid(
+            row=row, column=0, columnspan=3, sticky="w", pady=(0, 4)
+        )
+        row += 1
+        ttk.Label(main, text=f"Installiert: v{VERSION}").grid(
+            row=row, column=0, columnspan=2, sticky="w"
+        )
+        ttk.Button(
+            main, text="Nach Update suchen",
+            command=self.controller.check_update_async,
+        ).grid(row=row, column=2, sticky="e")
         row += 1
 
         ttk.Label(main, textvariable=self.status, foreground="#3a7d44").grid(
@@ -479,12 +501,8 @@ class _SettingsWindow:
         self.status.set(f"Lautstärke gespeichert: {int(value * 100)}%")
 
     def _voice_values(self, lang: str) -> List[str]:
-        models = list_models(self.controller.models_dir)
-        values = [str(m["name"]) for m in models if m["lang"] == lang]
-        configured = getattr(self.controller.settings, f"voice_{lang}", "")
-        if configured and configured not in values:
-            values.insert(0, configured)
-        return values
+        # Alle bekannten Stimmen anbieten – der Nutzer entscheidet selbst.
+        return voices_for(lang)
 
     def _refresh(self, status: str = "") -> None:
         self._auto_saving = True
@@ -519,6 +537,19 @@ class _SettingsWindow:
     def set_status(self, text: str) -> None:
         self.status.set(text)
 
+    def update_status(self, text: str) -> None:
+        self.status.set(text)
+
+    def ask_update(self, version: str, release: dict) -> None:
+        yes = messagebox.askyesno(
+            "Update verfügbar",
+            f"Version {version} ist auf GitHub verfügbar.\n"
+            "Jetzt herunterladen und installieren?\n\n"
+            "Die Anwendung wird dazu kurz beendet und neu gestartet.",
+        )
+        if yes:
+            self.controller.perform_update_async(release)
+
     def models_changed(self) -> None:
         self.de_combo.configure(values=self._voice_values("de"))
         self.en_combo.configure(values=self._voice_values("en"))
@@ -538,9 +569,8 @@ class _SettingsWindow:
         self.controller.apply_settings(values)
         self.status.set("Einstellungen gespeichert.")
 
-    def _download(self) -> None:
-        self.status.set("Download gestartet …")
-        self.controller.download_models_async()
+    def _download(self, lang: str = "de") -> None:
+        self.controller.download_voice_async(lang)
 
 
 class GuiManager:
@@ -578,6 +608,12 @@ class GuiManager:
     def status(self, text: str) -> None:
         self._queue.put(("status", text))
 
+    def update_status(self, text: str) -> None:
+        self._queue.put(("update_status", text))
+
+    def ask_update(self, version: str, release: dict) -> None:
+        self._queue.put(("ask_update", (version, release)))
+
     def open_settings(self) -> None:
         self._queue.put(("settings", None))
 
@@ -613,6 +649,10 @@ class GuiManager:
                         toast.show(str(payload))
                     elif kind == "status":
                         settings.set_status(str(payload))
+                    elif kind == "update_status":
+                        settings.update_status(str(payload))
+                    elif kind == "ask_update":
+                        settings.ask_update(payload[0], payload[1])
                     elif kind == "settings":
                         settings.show()
                     elif kind == "models_changed":
