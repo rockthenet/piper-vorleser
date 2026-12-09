@@ -90,6 +90,16 @@ class AppController:
             ("de", self.settings.voice_de),
             ("en", self.settings.voice_en),
         ):
+            if not models.has_model(self.models_dir, name):
+                self._notify(
+                    f"{lang.upper()}-Stimme {name} wird heruntergeladen …"
+                )
+                try:
+                    models.download_voice(name, self.models_dir, self._notify)
+                except Exception as exc:
+                    log.exception("Download %s fehlgeschlagen", name)
+                    self._notify(f"{lang.upper()}-Stimme fehlt: {exc}")
+                    continue
             try:
                 self.tts.load(lang, name)
                 self._notify(f"{lang.upper()}-Stimme bereit: {name}")
@@ -262,15 +272,40 @@ class AppController:
         ):
             if old_name == new_name:
                 continue
+
+            # Ausgewählte, aber noch nicht installierte Stimme automatisch
+            # nachladen. Die bisherige Stimme bleibt bis dahin aktiv.
+            if not models.has_model(self.models_dir, new_name):
+                self._notify(
+                    f"{lang.upper()}-Stimme {new_name} wird heruntergeladen …"
+                )
+                try:
+                    models.download_voice(
+                        new_name, self.models_dir, self._notify
+                    )
+                except Exception as exc:
+                    log.exception("Download %s fehlgeschlagen", new_name)
+                    self._revert_voice(lang, old_name)
+                    self._notify(
+                        f"{new_name} konnte nicht heruntergeladen werden: {exc}"
+                    )
+                    continue
+
             try:
                 self.tts.load(lang, new_name)
                 self._notify(f"{lang.upper()}-Stimme geladen: {new_name}")
             except Exception as exc:
                 log.exception("Stimmwechsel %s fehlgeschlagen", new_name)
-                with self._state_lock:
-                    setattr(self.settings, f"voice_{lang}", old_name)
-                ConfigStore.save(self.settings)
+                self._revert_voice(lang, old_name)
                 self._notify(f"Stimme {new_name} nicht ladbar: {exc}")
+            finally:
+                if self.gui is not None:
+                    self.gui.models_changed()
+
+    def _revert_voice(self, lang: str, old_name: str) -> None:
+        with self._state_lock:
+            setattr(self.settings, f"voice_{lang}", old_name)
+        ConfigStore.save(self.settings)
 
     def toggle_autostart(self) -> None:
         desired = not self.settings.autostart

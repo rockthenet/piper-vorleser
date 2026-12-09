@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 from urllib.request import Request, urlopen
 
+from paths import appdata_dir
+
 log = logging.getLogger(__name__)
 
 DEFAULT_VOICES: Dict[str, str] = {
@@ -130,8 +132,13 @@ def has_model(directory: Path, name: str) -> bool:
     if not name:
         return False
     if is_kokoro(name):
-        target = kokoro_dir(directory, name)
-        return (target / "model.onnx").exists() and (target / "voices.npz").exists()
+        # Kokoro-Modelle liegen stabil im Benutzerprofil (portable Pfade mit
+        # Leerzeichen können im gefrorenen Exe Probleme machen).
+        targets = (kokoro_dir(directory, name), appdata_dir() / "models" / name)
+        return any(
+            (target / "model.onnx").exists() and (target / "voices.npz").exists()
+            for target in targets
+        )
     return (directory / f"{name}.onnx").exists()
 
 
@@ -187,7 +194,9 @@ def _download_kokoro(
     import numpy as np
 
     info = VOICE_CATALOG[name]
-    target = kokoro_dir(directory, name)
+    # Immer ins Benutzerprofil:_portable Pfade mit Leerzeichen können im
+    # gefrorenen Exe beim Laden des ONNX-Modells Ärger machen.
+    target = appdata_dir() / "models" / name
     target.mkdir(parents=True, exist_ok=True)
 
     for relative in info["files"].split("|"):
