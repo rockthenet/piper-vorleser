@@ -9,7 +9,7 @@ from typing import Callable, Dict, List
 log = logging.getLogger(__name__)
 
 DEFAULT_VOICES: Dict[str, str] = {
-    "de": "de_DE-thorsten-medium",
+    "de": "de_DE-kerstin-medium",
     "en": "en_US-kristin-medium",
 }
 

@@ -50,12 +50,12 @@ notwendig, weil sonst beim simulierten `Strg+C` noch `Alt` anliegen wuerde und
 beim Zielprogramm `Alt+Strg+C` statt `Strg+C` ankäme. Der Stopp-Hotkey feuert
 sofort beim Druecken.
 
-Waehrend des Vorlesens erscheint eine kleine pulsierende Pille in der Naehe des Mauszeigers:
+Waehrend des Vorlesens erscheint eine kleine **Handy-artige Pille oben mittig**: heller Hintergrund, sechs pulsierende rosa Punkte und ein runder ×-Button zum sofortigen Stoppen. Daneben stehen Sprache, Geschwindigkeit und Lautstärke (z. B. `Vorlesen · DE · 1.16x · 130%`).
 
-- **„Bereite vor …“** mit Lade-Animation, solange Piper den Text synthesiert (bei laengeren Texten deutlicher sichtbar)
-- **„Vorlesen · DE/EN“**, sobald die Stimme einsetzt
+- Beim Vorbereiten laufen die Punkte schneller und der Text zeigt „Bereite vor …“
+- Sobald die Stimme einsetzt, wechselt die Anzeige auf „Vorlesen · DE/EN“
 
-Die Pille laesst sich in den Einstellungen dauerhaft abschalten; die Wahl wird sofort gespeichert. Genau wie die Sprechgeschwindigkeit – der Slider merkt sich seinen Wert automatisch (mit kurzer Verzoegerung). Die Zwischenablage wird nach dem Kopieren wiederhergestellt.
+Die Pille laesst sich in den Einstellungen dauerhaft abschalten; die Wahl wird sofort gespeichert. Genau wie Sprechgeschwindigkeit und Lautstärke – beide Slider merken sich ihren Wert automatisch (mit kurzer Verzoegerung). Die Zwischenablage wird nach dem Kopieren wiederhergestellt.
 
 Falls der Tastaturfokus nicht bei der Markierung liegt (z. B. OpenCode: Output markieren, Fokus bleibt im Input-Feld), probiert das Tool nacheinander `Strg+C`, `Strg+Shift+C` und `Strg+Einfg`, bis die Zwischenablage wirklich den markierten Text enthaelt.
 
@@ -78,7 +78,7 @@ Danach werden beide Modelle beim Start in den RAM geladen. Der Pfad ist
 Manuell geht das auch:
 
 ```bat
-.venv\Scripts\python.exe -m piper_tts.download_voices de_DE-thorsten-medium en_US-kristin-medium --download-dir "%APPDATA%\PiperTray\models"
+.venv\Scripts\python.exe -m piper_tts.download_voices de_DE-kerstin-medium en_US-kristin-medium --download-dir "%APPDATA%\PiperTray\models"
 ```
 
 ## Einstellungen
@@ -97,7 +97,8 @@ erkennt sie automatisch und schreibt sie als `alt+r`, `ctrl+shift+f9` usw.
 abgemeldet, damit die gerade neu zu belegende Kombination nichts auslöst.
 Danach einfach auf **Speichern** klicken.
 | `language_mode` | `auto` | `auto`, `de` oder `en` |
-| `voice_de` / `voice_en` | `de_DE-thorsten-medium` / `en_US-kristin-medium` | Piper-Voice-Name |
+| `voice_de` / `voice_en` | `de_DE-kerstin-medium` / `en_US-kristin-medium` | Piper-Voice-Name (DE = ruhige Frauenstimme) |
+| `volume` | `1.0` | Ausgabelautstärke 0.5–2.0 (über 1 kann clippen) |
 | `speed` | `1.0` | 0.5 = langsam, 2.0 = schnell; intern `length_scale = 1/speed` |
 | `autostart` | `false` | Registry-Eintrag unter `HKCU\...\Run` |
 | `show_overlay` | `true` | Pille waehrend der Wiedergabe |

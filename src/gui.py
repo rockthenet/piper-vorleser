@@ -71,11 +71,14 @@ def _rounded_points(
 
 
 class _Pill:
-    """Handy-artiges Overlay oben mittig: dunkle Pille mit hellem Rand."""
+    """Handy-artiges Overlay: helle Pille mit rosa Punkten und ×-Button."""
 
-    _WIDTH = 330
+    _WIDTH = 340
     _HEIGHT = 46
     _TRANSPARENT = "#010203"
+    _DOT_COUNT = 6
+    _DOT_ACTIVE = "#e45fa8"
+    _DOT_IDLE = "#f4cde2"
 
     def __init__(self, root: tk.Tk, on_close: Callable[[], None]) -> None:
         self._on_close = on_close
@@ -96,28 +99,41 @@ class _Pill:
         )
         self.canvas.pack(fill="both", expand=True)
         self.canvas.create_polygon(
-            _rounded_points(2, 2, self._WIDTH - 3, self._HEIGHT - 3, 16),
-            fill="#151515",
-            outline="#d8d8d8",
+            _rounded_points(2, 2, self._WIDTH - 3, self._HEIGHT - 3, 20),
+            fill="#ffffff",
+            outline="#e2e2e2",
             width=1,
         )
-        self.dot_item = self.canvas.create_oval(
-            20, 18, 32, 30, fill=_ACCENT, outline=""
-        )
+
+        self.dot_items: list[int] = []
+        for index in range(self._DOT_COUNT):
+            x = 22 + index * 14
+            self.dot_items.append(
+                self.canvas.create_oval(
+                    x, 19, x + 8, 27, fill=self._DOT_IDLE, outline=""
+                )
+            )
+
         self.label_item = self.canvas.create_text(
-            44,
+            116,
             self._HEIGHT // 2,
             text="",
             anchor="w",
-            fill="#f4f4f4",
-            font=("Segoe UI", 10),
+            fill="#8c8c8c",
+            font=("Segoe UI", 9),
         )
-        self.close_item = self.canvas.create_text(
-            self._WIDTH - 24,
+
+        close_x = self._WIDTH - 28
+        self.canvas.create_oval(
+            close_x - 12, 11, close_x + 12, 35, fill="#ededed", outline="",
+            tags=("close",),
+        )
+        self.canvas.create_text(
+            close_x,
             self._HEIGHT // 2,
             text="×",
             anchor="center",
-            fill="#bdbdbd",
+            fill="#666666",
             font=("Segoe UI", 15),
             tags=("close",),
         )
@@ -150,17 +166,15 @@ class _Pill:
         self.win.withdraw()
 
     def _refresh_label(self) -> None:
-        if self._loading:
+        self.canvas.itemconfigure(
+            self.label_item,
+            text=self._text + "." * (self._phase % 4) if self._loading else self._text,
+        )
+        active = self._phase % self._DOT_COUNT
+        for index, item in enumerate(self.dot_items):
             self.canvas.itemconfigure(
-                self.label_item, text=self._text + "." * (self._phase % 4)
-            )
-            self.canvas.itemconfigure(
-                self.dot_item, fill=("#d98b1a", "#f0a848")[self._phase % 2]
-            )
-        else:
-            self.canvas.itemconfigure(self.label_item, text=self._text)
-            self.canvas.itemconfigure(
-                self.dot_item, fill=(_ACCENT, "#3fb950")[self._phase % 2]
+                item,
+                fill=self._DOT_ACTIVE if index == active else self._DOT_IDLE,
             )
 
     def _start_pulse(self) -> None:
@@ -173,7 +187,7 @@ class _Pill:
             return
         self._refresh_label()
         self._phase += 1
-        self._after = self.win.after(260 if self._loading else 380, self._tick)
+        self._after = self.win.after(180 if self._loading else 260, self._tick)
 
     def _stop_pulse(self) -> None:
         if self._after is not None:
@@ -232,6 +246,7 @@ class _SettingsWindow:
         self.voice_de = tk.StringVar()
         self.voice_en = tk.StringVar()
         self.speed = tk.DoubleVar(value=1.0)
+        self.volume = tk.DoubleVar(value=1.0)
         self.autostart = tk.BooleanVar(value=False)
         self.show_overlay = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value="")
@@ -240,6 +255,7 @@ class _SettingsWindow:
         # Klick auf "Speichern"), damit sich das Tool die Wahl wirklich merkt.
         self._auto_saving = False
         self._speed_after: str | None = None
+        self._volume_after: str | None = None
         self._capture_kind: str | None = None
         self._capture_mods: set[str] = set()
         self._capture_listener: pynput_keyboard.Listener | None = None
@@ -247,6 +263,7 @@ class _SettingsWindow:
         self.show_overlay.trace_add("write", self._auto_save_toggles)
         self.autostart.trace_add("write", self._auto_save_toggles)
         self.speed.trace_add("write", self._on_speed_change)
+        self.volume.trace_add("write", self._on_volume_change)
 
         main = ttk.Frame(self.win, padding=14)
         main.grid(row=0, column=0, sticky="nsew")
@@ -315,6 +332,22 @@ class _SettingsWindow:
         row += 1
         ttk.Label(main, text="langsamer ◀  ▶ schneller").grid(
             row=row, column=0, columnspan=2, sticky="w"
+        )
+        row += 1
+
+        ttk.Label(main, text="Lautstärke", font=("Segoe UI", 9, "bold")).grid(
+            row=row, column=0, columnspan=3, sticky="w", pady=(6, 4)
+        )
+        row += 1
+        self.volume_label = ttk.Label(main, text="100%")
+        self.volume_label.grid(row=row, column=2, sticky="e")
+        ttk.Scale(
+            main, from_=0.5, to_=2.0, orient="horizontal", length=210,
+            variable=self.volume, command=self._on_volume,
+        ).grid(row=row, column=0, columnspan=2, sticky="w", pady=2)
+        row += 1
+        ttk.Label(main, text="leiser ◀  ▶ lauter (über 100% kann clippen)").grid(
+            row=row, column=0, columnspan=3, sticky="w"
         )
         row += 1
 
@@ -428,6 +461,23 @@ class _SettingsWindow:
         self.controller.apply_settings({"speed": value})
         self.status.set(f"Geschwindigkeit gespeichert: {value:.2f}x")
 
+    def _on_volume(self, value: str) -> None:
+        self.volume_label.configure(text=f"{int(float(value) * 100)}%")
+
+    def _on_volume_change(self, *_args: object) -> None:
+        if self._auto_saving:
+            return
+        self._on_volume(str(self.volume.get()))
+        if self._volume_after is not None:
+            self.win.after_cancel(self._volume_after)
+        self._volume_after = self.win.after(400, self._save_volume)
+
+    def _save_volume(self) -> None:
+        self._volume_after = None
+        value = float(self.volume.get())
+        self.controller.apply_settings({"volume": value})
+        self.status.set(f"Lautstärke gespeichert: {int(value * 100)}%")
+
     def _voice_values(self, lang: str) -> List[str]:
         models = list_models(self.controller.models_dir)
         values = [str(m["name"]) for m in models if m["lang"] == lang]
@@ -447,6 +497,8 @@ class _SettingsWindow:
             self.voice_en.set(s.voice_en)
             self.speed.set(s.speed)
             self.speed_label.configure(text=f"{s.speed:.2f}x")
+            self.volume.set(s.volume)
+            self.volume_label.configure(text=f"{int(s.volume * 100)}%")
             self.autostart.set(s.autostart)
             self.show_overlay.set(s.show_overlay)
             self.de_combo.configure(values=self._voice_values("de"))
@@ -479,6 +531,7 @@ class _SettingsWindow:
             "voice_de": self.voice_de.get().strip(),
             "voice_en": self.voice_en.get().strip(),
             "speed": float(self.speed.get()),
+            "volume": float(self.volume.get()),
             "autostart": bool(self.autostart.get()),
             "show_overlay": bool(self.show_overlay.get()),
         }

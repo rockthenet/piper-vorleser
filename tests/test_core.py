@@ -44,8 +44,11 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(s.speed, 1.0)
 
     def test_clamping(self) -> None:
-        s = Settings.from_dict({"speed": 99, "clipboard_delay": -5})
+        s = Settings.from_dict(
+            {"speed": 99, "volume": 99, "clipboard_delay": -5}
+        )
         self.assertEqual(s.speed, 2.0)
+        self.assertEqual(s.volume, 2.0)
         self.assertEqual(s.clipboard_delay, 0.02)
 
     def test_unknown_keys_ignored(self) -> None:

@@ -128,7 +128,10 @@ class AppController:
 
         log.info("Vorlesen: Sprache=%s, %d Zeichen", lang, len(text))
         if self.settings.show_overlay:
-            self.gui.loading(f"Bereite vor · {self.settings.speed:.2f}x")
+            self.gui.loading(
+                f"Bereite vor · {self.settings.speed:.2f}x · "
+                f"{int(self.settings.volume * 100)}%"
+            )
 
         threading.Thread(
             target=self._speak_worker, args=(text, lang), name="speak", daemon=True
@@ -137,7 +140,9 @@ class AppController:
     def _speak_worker(self, text: str, lang: str) -> None:
         assert self.gui is not None
         try:
-            wav = self.tts.synthesize(text, lang, self.settings.speed)
+            wav = self.tts.synthesize(
+                text, lang, self.settings.speed, self.settings.volume
+            )
         except Exception as exc:
             log.exception("Synthese fehlgeschlagen")
             with self._state_lock:
@@ -152,7 +157,8 @@ class AppController:
 
         if self.settings.show_overlay:
             self.gui.playing(
-                f"Vorlesen · {lang.upper()} · {self.settings.speed:.2f}x"
+                f"Vorlesen · {lang.upper()} · {self.settings.speed:.2f}x · "
+                f"{int(self.settings.volume * 100)}%"
             )
 
         try:

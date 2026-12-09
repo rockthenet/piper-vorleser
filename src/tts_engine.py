@@ -47,15 +47,38 @@ class TTSEngine:
         log.info("Stimme %s geladen", voice_name)
         return True
 
-    def synthesize(self, text: str, lang: str, speed: float = 1.0) -> bytes:
-        """Erzeugt ein PCM-WAV im Speicher. speed: 0.5 (langsam) .. 2.0 (schnell)."""
+    def synthesize(
+        self,
+        text: str,
+        lang: str,
+        speed: float = 1.0,
+        volume: float = 1.0,
+    ) -> bytes:
+        """Erzeugt ein PCM-WAV im Speicher.
+
+        speed: 0.5 (langsam) .. 2.0 (schnell)
+        volume: 0.5 (leise) .. 2.0 (laut; über 1 kann clippen)
+        """
         with self._lock:
             voice = self._voices.get(lang)
         if voice is None:
             raise RuntimeError(f"Keine Stimme fuer '{lang}' geladen")
         # length_scale > 1 = langsamer. Hoehere "speed" -> kleinerer length_scale.
         length_scale = 1.0 / max(0.1, float(speed))
-        config = SynthesisConfig(length_scale=length_scale)
+        volume = max(0.0, float(volume))
+        if volume <= 1.0:
+            # Piper normalisiert auf volle Amplitude → 100% ist digitales Maximum.
+            config = SynthesisConfig(
+                length_scale=length_scale, volume=volume, normalize_audio=True
+            )
+        else:
+            # Darueber: Normierung aus und zusaetzlicher Gain. Das kann clippen,
+            # ist aber der einzige Weg, ueber 100% hinaus "lauter" zu werden.
+            config = SynthesisConfig(
+                length_scale=length_scale,
+                volume=2.8 * volume,
+                normalize_audio=False,
+            )
         buffer = io.BytesIO()
         with wave.open(buffer, "wb") as wav_file:
             voice.synthesize_wav(text, wav_file, syn_config=config)

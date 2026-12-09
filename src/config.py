@@ -12,9 +12,10 @@ from paths import config_path
 DEFAULTS: Dict[str, Any] = {
     "hotkey": "alt+r",
     "stop_hotkey": "alt+q",
-    "voice_de": "de_DE-thorsten-medium",
+    "voice_de": "de_DE-kerstin-medium",
     "voice_en": "en_US-kristin-medium",
     "speed": 1.0,
+    "volume": 1.0,
     "language_mode": "auto",  # auto | de | en
     "autostart": False,
     "show_overlay": True,
@@ -30,6 +31,7 @@ class Settings:
     voice_de: str = "de_DE-thorsten-medium"
     voice_en: str = "en_US-lessac-medium"
     speed: float = 1.0
+    volume: float = 1.0
     language_mode: str = "auto"
     autostart: bool = False
     show_overlay: bool = True
@@ -44,6 +46,7 @@ class Settings:
             clean.setdefault(key, value)
         # Typen absichern – eine kaputte config.json darf das Tool nicht toeten.
         clean["speed"] = _clamped_float(clean.get("speed"), 0.5, 2.0, 1.0)
+        clean["volume"] = _clamped_float(clean.get("volume"), 0.5, 2.0, 1.0)
         clean["clipboard_delay"] = _clamped_float(
             clean.get("clipboard_delay"), 0.02, 1.0, 0.15
         )

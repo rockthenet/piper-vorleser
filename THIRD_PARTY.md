@@ -39,7 +39,8 @@ heruntergeladen. Quelle: https://huggingface.co/rhasspy/piper-voices
 
 | Voice | Modelllizenz | Trainingsdaten | Quelle |
 |---|---|---|---|
-| `de_DE-thorsten-medium` | MIT | Thorsten-Voice, **CC0** | https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/thorsten/medium/MODEL_CARD |
+| `de_DE-kerstin-medium` (Standard) | MIT | OHF-Voice/voice-datasets, **CC0**; finetuned vom Hi-Fi-TTS-92-Basismodell (Cori Samuel, **CC BY 4.0**) | https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/kerstin/medium/MODEL_CARD |
+| `de_DE-thorsten-medium` (alternativ) | MIT | Thorsten-Voice, **CC0** | https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/thorsten/medium/MODEL_CARD |
 | `en_US-kristin-medium` | MIT | LibriVox, **Public Domain** | https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/kristin/medium/MODEL_CARD |
 
 **Hinweis:** Die zuerst verwendete englische Stimme `en_US-lessac-medium` hat
