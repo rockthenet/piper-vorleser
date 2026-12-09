@@ -6,6 +6,7 @@ die kleine Lese-Pille und das optionale Einstellungsfenster.
 
 from __future__ import annotations
 
+import io
 import logging
 import queue
 import threading
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List
 from hotkeys import normalize_key
 from models import list_models
 from pynput import keyboard as pynput_keyboard
+from PIL import Image, ImageDraw, ImageFont
 
 if TYPE_CHECKING:
     from app import AppController
@@ -43,42 +45,74 @@ def _pill_window(root: tk.Tk) -> tk.Toplevel:
     return win
 
 
-def _rounded_points(
-    x1: float,
-    y1: float,
-    x2: float,
-    y2: float,
-    radius: float,
-    steps: int = 8,
-) -> list[float]:
-    """Punkte fuer ein abgerundetes Rechteck (als Polygon)."""
-    import math
+_PILL_KEY = "#010203"  # Farbe, die das Tk-Fenster transparent macht
 
-    corners = (
-        (x1 + radius, y1 + radius, 180, 270),
-        (x2 - radius, y1 + radius, 270, 360),
-        (x2 - radius, y2 - radius, 0, 90),
-        (x1 + radius, y2 - radius, 90, 180),
+
+def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    try:
+        return ImageFont.truetype("segoeui.ttf", size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _render_pill(text: str, loading: bool, phase: int, width: int, height: int) -> bytes:
+    """Pille 4x gerendert und sauber heruntergerechnet (antialiasiert)."""
+    scale = 4
+    big = (width * scale, height * scale)
+    layer = Image.new("RGBA", big, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+
+    draw.rounded_rectangle(
+        (2 * scale, 2 * scale, width * scale - 3 * scale, height * scale - 3 * scale),
+        radius=20 * scale,
+        fill="#ffffff",
+        outline="#d0d0d0",
+        width=scale,
     )
-    points: list[float] = []
-    for cx, cy, start, end in corners:
-        for index in range(steps + 1):
-            angle = math.radians(start + (end - start) * index / steps)
-            points.extend(
-                (cx + radius * math.cos(angle), cy + radius * math.sin(angle))
-            )
-    return points
+
+    for index in range(6):
+        x = (22 + index * 14) * scale
+        active = index == phase % 6
+        color = "#3fb950" if active else "#d8f0dc"
+        draw.ellipse((x, 19 * scale, x + 8 * scale, 27 * scale), fill=color)
+
+    label = text + "." * (phase % 4) if loading else text
+    draw.text(
+        (116 * scale, height * scale // 2),
+        label,
+        anchor="lm",
+        fill="#7a7a7a",
+        font=_font(10 * scale),
+    )
+
+    close_x = (width - 28) * scale
+    draw.ellipse(
+        (close_x - 12 * scale, 11 * scale, close_x + 12 * scale, 35 * scale),
+        fill="#ececec",
+    )
+    draw.text(
+        (close_x, height * scale // 2),
+        "×",
+        anchor="mm",
+        fill="#666666",
+        font=_font(15 * scale),
+    )
+
+    # Auf die Transparenz-Key-Farbe legen, damit Tk weiche Kanten zeigt.
+    base = Image.new("RGB", big, _PILL_KEY)
+    base.paste(layer, mask=layer.getchannel("A"))
+    small = base.resize((width, height), Image.Resampling.LANCZOS)
+    buffer = io.BytesIO()
+    small.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 class _Pill:
-    """Handy-artiges Overlay: helle Pille mit rosa Punkten und ×-Button."""
+    """Overlay im Handy-Stil, aber mit eigener Farbwelt und weichen Kanten."""
 
     _WIDTH = 340
     _HEIGHT = 46
-    _TRANSPARENT = "#010203"
-    _DOT_COUNT = 6
-    _DOT_ACTIVE = "#e45fa8"
-    _DOT_IDLE = "#f4cde2"
+    _TRANSPARENT = _PILL_KEY
 
     def __init__(self, root: tk.Tk, on_close: Callable[[], None]) -> None:
         self._on_close = on_close
@@ -98,51 +132,20 @@ class _Pill:
             bd=0,
         )
         self.canvas.pack(fill="both", expand=True)
-        self.canvas.create_polygon(
-            _rounded_points(2, 2, self._WIDTH - 3, self._HEIGHT - 3, 20),
-            fill="#ffffff",
-            outline="#e2e2e2",
-            width=1,
-        )
-
-        self.dot_items: list[int] = []
-        for index in range(self._DOT_COUNT):
-            x = 22 + index * 14
-            self.dot_items.append(
-                self.canvas.create_oval(
-                    x, 19, x + 8, 27, fill=self._DOT_IDLE, outline=""
-                )
-            )
-
-        self.label_item = self.canvas.create_text(
-            116,
-            self._HEIGHT // 2,
-            text="",
-            anchor="w",
-            fill="#8c8c8c",
-            font=("Segoe UI", 9),
-        )
-
-        close_x = self._WIDTH - 28
-        self.canvas.create_oval(
-            close_x - 12, 11, close_x + 12, 35, fill="#ededed", outline="",
-            tags=("close",),
-        )
-        self.canvas.create_text(
-            close_x,
-            self._HEIGHT // 2,
-            text="×",
-            anchor="center",
-            fill="#666666",
-            font=("Segoe UI", 15),
-            tags=("close",),
+        self._image_item = self.canvas.create_image(0, 0, anchor="nw")
+        # Unsichtbarer Klickbereich über dem ×-Button.
+        self.canvas.create_rectangle(
+            self._WIDTH - 42, 8, self._WIDTH - 14, 38,
+            fill="", outline="", tags=("close",),
         )
         self.canvas.tag_bind("close", "<Button-1>", self._close_clicked)
 
+        self._photo: tk.PhotoImage | None = None
         self._after: str | None = None
         self._phase = 0
         self._text = ""
         self._loading = False
+        self._refresh_label()
 
     def _close_clicked(self, _event: object) -> None:
         self.hide()
@@ -166,16 +169,13 @@ class _Pill:
         self.win.withdraw()
 
     def _refresh_label(self) -> None:
-        self.canvas.itemconfigure(
-            self.label_item,
-            text=self._text + "." * (self._phase % 4) if self._loading else self._text,
+        data = _render_pill(
+            self._text, self._loading, self._phase, self._WIDTH, self._HEIGHT
         )
-        active = self._phase % self._DOT_COUNT
-        for index, item in enumerate(self.dot_items):
-            self.canvas.itemconfigure(
-                item,
-                fill=self._DOT_ACTIVE if index == active else self._DOT_IDLE,
-            )
+        photo = tk.PhotoImage(data=data)
+        self.canvas.itemconfigure(self._image_item, image=photo)
+        # Referenz halten, sonst gibt Tk das Bild frei.
+        self._photo = photo
 
     def _start_pulse(self) -> None:
         self._stop_pulse()

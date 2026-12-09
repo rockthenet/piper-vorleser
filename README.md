@@ -50,7 +50,7 @@ notwendig, weil sonst beim simulierten `Strg+C` noch `Alt` anliegen wuerde und
 beim Zielprogramm `Alt+Strg+C` statt `Strg+C` ankäme. Der Stopp-Hotkey feuert
 sofort beim Druecken.
 
-Waehrend des Vorlesens erscheint eine kleine **Handy-artige Pille oben mittig**: heller Hintergrund, sechs pulsierende rosa Punkte und ein runder ×-Button zum sofortigen Stoppen. Daneben stehen Sprache, Geschwindigkeit und Lautstärke (z. B. `Vorlesen · DE · 1.16x · 130%`).
+Waehrend des Vorlesens erscheint eine kleine **Handy-artige Pille oben mittig**: heller Hintergrund, sechs pulsierende **grüne** Punkte (eigene Farbwelt, bewusst nicht Handy-Pink) und ein runder ×-Button zum sofortigen Stoppen. Das Overlay wird mit 4x-Auflösung gerendert und antialiasiert heruntergerechnet, damit die Ränder sauber sind. Daneben stehen Sprache, Geschwindigkeit und Lautstärke (z. B. `Vorlesen · DE · 1.16x · 130%`).
 
 - Beim Vorbereiten laufen die Punkte schneller und der Text zeigt „Bereite vor …“
 - Sobald die Stimme einsetzt, wechselt die Anzeige auf „Vorlesen · DE/EN“
