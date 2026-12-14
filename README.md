@@ -145,6 +145,15 @@ so bleibt das Paket klein und Modelle koennen einzeln aktualisiert werden.
 
 Log bei Problemen: `%APPDATA%\PiperTray\app.log`.
 
+### Release veroeffentlichen (GitHub Actions)
+
+Ein Tag-Push auf `vX.YZ` (passend zu `VERSION` in `src/version.py`) startet
+`.github/workflows/release-windows.yml`: Der Windows-Runner baut die Exe
+(wie oben), stellt einen Release-Ordner mit den Standardstimmen
+(Kerstin/Kristin) zusammen und haengt `PiperTray-vX.YZ.zip` (Exe an der
+ZIP-Wurzel) ans GitHub-Release. Der In-App-Updater findet das Asset dort
+automatisch. Manuell bauen geht weiterhin mit `build.bat`/`package.bat`.
+
 ## Aufbau
 
 ```

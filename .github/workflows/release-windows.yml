@@ -1,0 +1,69 @@
+# Release-Build: Bei einem Tag-Push (z. B. v0.06) baut ein Windows-Runner
+# die Exe (gleiche Flags wie build.bat), packt sie mit den Standardstimmen
+# zu PiperTray-<tag>.zip und haengt das ZIP ans GitHub-Release.
+# Der In-App-Updater sucht dort sein Asset (Name enthaelt "PiperTray", .zip)
+# und erwartet PiperTray.exe an der ZIP-Wurzel.
+name: Release (Windows-Build)
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Version gegen Tag pruefen
+        run: python -c "import sys,os; sys.path.insert(0,'src'); from version import VERSION; tag=os.environ['GITHUB_REF_NAME'].lstrip('v'); assert VERSION==tag, f'Version {VERSION} != Tag {tag}'; print('Version OK:', VERSION)"
+
+      - name: Abhaengigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Schnelle Tests (reine Logik, ohne GUI/Clipboard/Hotkeys)
+        run: python -m unittest tests.test_core.TestLanguage tests.test_core.TestConfig tests.test_core.TestUpdater tests.test_core.TestAudio tests.test_core.TestChunking tests.test_core.TestStreaming -v
+
+      - name: Icon erzeugen
+        run: python tools/make_icon.py
+
+      - name: Exe bauen (wie build.bat)
+        run: |
+          pyinstaller --noconfirm --clean --onedir --windowed --name PiperTray --icon resources/icon.ico --add-data "resources;resources" --collect-all piper_tts --collect-all piper_phonemize --collect-all langid --collect-all kokoro_onnx --collect-all espeakng_loader --collect-all phonemizer --hidden-import=piper_tts.download_voices src/main.py
+          if (-not (Test-Path dist/PiperTray/PiperTray.exe)) { throw "PiperTray.exe fehlt nach dem Build" }
+
+      - name: Release-Ordner mit Standardstimmen zusammenstellen
+        run: |
+          python -m piper_tts.download_voices de_DE-kerstin-medium en_US-kristin-medium --download-dir staging/models
+          Copy-Item -Recurse dist/PiperTray/* staging/
+          Copy-Item README.md staging/README.txt
+          Set-Content -Path staging/START.bat -Value '@echo off' -Encoding ascii
+          Add-Content -Path staging/START.bat -Value 'start "" "%~dp0PiperTray.exe"' -Encoding ascii
+          if (-not (Test-Path staging/PiperTray.exe)) { throw "PiperTray.exe fehlt im Staging-Ordner" }
+          if (-not (Test-Path staging/models/de_DE-kerstin-medium.onnx)) { throw "Standardstimmen fehlen im Staging-Ordner" }
+
+      - name: ZIP erstellen (Exe an der Wurzel, wie es der Updater erwartet)
+        run: |
+          $zip = "PiperTray-$env:GITHUB_REF_NAME.zip"
+          Compress-Archive -Path staging/* -DestinationPath $zip -CompressionLevel Optimal
+          Get-Item $zip | Select-Object Name, @{Name='MB'; Expression={[math]::Round($_.Length/1MB)}}
+
+      - name: Release mit ZIP veroeffentlichen
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PiperTray-${{ github.ref_name }}.zip
+          generate_release_notes: true
