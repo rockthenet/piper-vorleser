@@ -12,6 +12,8 @@ Markierten Text kopieren, Hotkey drücken, Stimme geht los. Kein Fenster, kein B
 
 **Code-Switching DE/EN:** Die Sprache wird pro Satz erkannt, nicht mehr für den ganzen Text. Gepackt wird nur innerhalb einer Sprache – ein englischer Satz in einem deutschen Text wird mit der EN-Stimme gelesen (und umgekehrt), kurze Einsprengsel erben die Umgebungs-Sprache. Für Anglizismen in deutschen Sätzen gibt es ein kleines Aussprache-Lexikon (`src/pronunciation.py`, z. B. „Deadline“ → „Dedlein“, „Upgrade“ → „Appgreid“), das die englische Aussprache mit der deutschen Stimme nachbildet. Bei `language_mode=de/en` bleibt alles bei einer Sprache.
 
+**Technik-Tokens sprechbar machen:** Code-lastige Texte (OpenCode-/Chat-Output) enthalten Funktionsnamen, Domains und Kürzel, die sonst als Wortbrei gelesen werden. Vor der Synthese werden sie zerlegt (`src/spoken_text.py`): `tools.wmtk.shop` → „Tools Punkt W M T K Punkt Shop“, `ai_openrouter_reference_bytes()` → einzeln gesprochene Wortteile, `URL`/`PNG`/`HTTP` → buchstabiert, `*` → „Stern“, `…` → „und so weiter“. Normale Prosa und Datumsangaben bleiben unberührt.
+
 > Aktuell Windows-only (wegen Tray-Hotkeys und `winsound`). Die Architektur ist so gebaut, dass spaeter eine echte Windows-GUI / ein Bedienfeld ergaenzt werden kann; das Einstellungsfenster ist bereits ein erster Schritt.
 
 ## Schnellstart – welche Datei starten?
@@ -170,6 +172,8 @@ src/
                  (DE/EN-Code-Switching) + Producer/Consumer-Pipeline
                  (synthetisieren und abspielen laufen parallel, Abbruch-Token)
   pronunciation.py Anglizismen-Lexikon fuer deutsche Saetze (Deadline -> Dedlein …)
+  spoken_text.py   Technik-Tokens sprechbar machen (Domains, snake_case,
+                 Kürzel buchstabieren, Symbole benennen)
   audio.py       winsound synchron pro Chunk (blockiert bis Chunk-Ende),
                  Stopp jederzeit via SND_PURGE aus anderem Thread
   gui.py         Tk in einem Thread: Overlay-Pille, Toast, Einstellungen

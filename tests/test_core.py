@@ -231,6 +231,78 @@ class TestAnglicisms(unittest.TestCase):
         self.assertEqual(apply_anglicism_lexicon(text), text)
 
 
+class TestSpokenText(unittest.TestCase):
+    def test_domain_de_and_en(self) -> None:
+        from spoken_text import normalize_spoken_text
+
+        self.assertEqual(
+            normalize_spoken_text("tools.wmtk.shop", "de"),
+            "tools Punkt W M T K Punkt shop",
+        )
+        self.assertEqual(
+            normalize_spoken_text("tools.wmtk.shop", "en"),
+            "tools dot W M T K dot shop",
+        )
+
+    def test_acronyms_spelled_including_plural(self) -> None:
+        from spoken_text import normalize_spoken_text
+
+        self.assertEqual(
+            normalize_spoken_text("Die URLs und die ID sind falsch.", "de"),
+            "Die U R L S und die I D sind falsch.",
+        )
+        self.assertIn("A P I S", normalize_spoken_text("Die APIs laufen.", "de"))
+
+    def test_lowercase_acronyms_only_in_german(self) -> None:
+        from spoken_text import normalize_spoken_text
+
+        self.assertIn("H T T P S", normalize_spoken_text("per https senden", "de"))
+        self.assertIn("P N G", normalize_spoken_text("data:image/png", "de"))
+        # Im Englischen ist "it" ein normales Wort und bleibt unberuehrt.
+        self.assertEqual(
+            normalize_spoken_text("please read it now", "en"), "please read it now"
+        )
+
+    def test_snake_case_and_camelcase(self) -> None:
+        from spoken_text import normalize_spoken_text
+
+        out = normalize_spoken_text("ai_openrouter_reference_bytes()", "de")
+        self.assertIn("openrouter reference bytes", out)
+        self.assertNotIn("_", out)
+        self.assertNotIn("()", out)
+        self.assertEqual(normalize_spoken_text("OpenRouter", "de"), "Open Router")
+
+    def test_symbols(self) -> None:
+        from spoken_text import normalize_spoken_text
+
+        self.assertIn(
+            "Stern V M Punkt elestio Punkt app",
+            normalize_spoken_text("wematik-laravel-*.vm.elestio.app", "de"),
+        )
+        self.assertIn("gleich", normalize_spoken_text("PNG_PREFIX=x", "de"))
+        self.assertIn("equals", normalize_spoken_text("x=y", "en"))
+        self.assertIn(
+            "und so weiter", normalize_spoken_text("der Wert ist base64,…", "de")
+        )
+        self.assertIn(
+            "and so on", normalize_spoken_text("the value is base64,…", "en")
+        )
+
+    def test_date_and_prose_untouched(self) -> None:
+        from spoken_text import normalize_spoken_text
+
+        self.assertEqual(
+            normalize_spoken_text("Termin am 14.12.2026 um 10:30 Uhr.", "de"),
+            "Termin am 14.12.2026 um 10:30 Uhr.",
+        )
+        self.assertEqual(
+            normalize_spoken_text(
+                "Der schnelle braune Fuchs springt über den faulen Hund.", "de"
+            ),
+            "Der schnelle braune Fuchs springt über den faulen Hund.",
+        )
+
+
 class TestStreaming(unittest.TestCase):
     def test_order_and_first_chunk_before_last_synthesis(self) -> None:
         import threading

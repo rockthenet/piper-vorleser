@@ -18,6 +18,7 @@ import threading
 from typing import Any, Callable, Iterable
 
 from pronunciation import apply_anglicism_lexicon
+from spoken_text import normalize_spoken_text
 
 log = logging.getLogger(__name__)
 
@@ -164,6 +165,9 @@ def split_into_segments(
     current = ""
     current_lang = ""
     for frag, lang in zip(fragments, langs):
+        # Technik-Tokens sprechbar machen (Domains, snake_case, Kürzel …),
+        # danach das Anglizismen-Lexikon nur für deutsche Segmente.
+        frag = normalize_spoken_text(frag, lang)
         if lang == "de":
             frag = apply_anglicism_lexicon(frag)
         if not current:
