@@ -36,7 +36,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Schnelle Tests (reine Logik, ohne GUI/Clipboard/Hotkeys)
-        run: python -m unittest tests.test_core.TestLanguage tests.test_core.TestConfig tests.test_core.TestUpdater tests.test_core.TestAudio tests.test_core.TestChunking tests.test_core.TestStreaming -v
+        run: python -m unittest tests.test_core.TestLanguage tests.test_core.TestConfig tests.test_core.TestUpdater tests.test_core.TestAudio tests.test_core.TestChunking tests.test_core.TestStreaming tests.test_core.TestSegmentRouting tests.test_core.TestAnglicisms -v
 
       - name: Icon erzeugen
         run: python tools/make_icon.py
