@@ -15,7 +15,9 @@ import logging
 import queue
 import re
 import threading
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
+
+from pronunciation import apply_anglicism_lexicon
 
 log = logging.getLogger(__name__)
 
@@ -94,20 +96,41 @@ def _split_long(fragment: str, max_chars: int) -> list[str]:
     return [p for p in pieces if p]
 
 
-def split_into_chunks(
+# Kurze Fragmente erben die Sprache ihrer Umgebung (Hysterese): Ein
+# Einsprengsel wie "Thank you very much." in einem deutschen Text soll die
+# Stimme nicht fuer einen Satz hin- und herwerfen – dafuer schlaegt dann
+# das Aussprache-Lexikon (pronunciation.py) fuer die Anglizismen an.
+_SHORT_FRAGMENT_CHARS = 50
+
+
+def _normalize_lang(value: object) -> str:
+    lang = str(value or "").lower()[:2]
+    return lang if lang in ("de", "en") else "de"
+
+
+def split_into_segments(
     text: str,
+    language_mode: str = "auto",
+    detect_language_fn: Callable[[str, str], str] | None = None,
     target_chars: int = DEFAULT_TARGET_CHARS,
     min_chars: int = DEFAULT_MIN_CHARS,
     max_chars: int = DEFAULT_MAX_CHARS,
-) -> list[str]:
-    """Text in sprechbare Chunks packen: Satzgrenzen, ca. Zielgroesse, kein Wortverlust.
+) -> list[tuple[str, str]]:
+    """Text in (Chunk, Sprache)-Segmente schneiden – Code-Switching auf Satzebene.
 
-    Fragmente werden zu Chunks zusammengefuegt, bis ``target_chars`` erreicht
-    ist (mindestens ``min_chars`` pro Chunk, sofern es Folgetext gibt).
+    Jeder Satz bekommt seine Sprache (``language_mode`` erzwingt eine,
+    sonst ``detect_language_fn`` aus ``language.py`` mit Hysterese fuer
+    kurze Fragmente). Gepackt wird nur innerhalb gleicher Sprache, sodass
+    englische Saetze in einem deutschen Text mit der EN-Stimme gesprochen
+    werden und umgekehrt. Deutsche Segmente laufen durch das
+    Anglizismen-Lexikon (``pronunciation.py``). Kein Wortverlust.
     """
     max_chars = max(50, int(max_chars))
     target_chars = max(50, min(int(target_chars), max_chars))
     min_chars = max(0, min(int(min_chars), target_chars))
+    mode = (language_mode or "auto").lower()
+    if mode not in ("de", "en"):
+        mode = "auto"
 
     fragments: list[str] = []
     for frag in _sentence_fragments(text or ""):
@@ -116,24 +139,74 @@ def split_into_chunks(
         else:
             fragments.append(frag)
 
-    chunks: list[str] = []
+    if mode != "auto":
+        langs = [mode] * len(fragments)
+    elif detect_language_fn is None:
+        langs = ["de"] * len(fragments)
+    else:
+        raw = [_normalize_lang(detect_language_fn(f, "auto")) for f in fragments]
+        langs = []
+        for i, frag in enumerate(fragments):
+            if len(frag) >= _SHORT_FRAGMENT_CHARS:
+                langs.append(raw[i])
+            elif langs:
+                langs.append(langs[-1])
+            else:
+                # Erstes Fragment ist kurz: Sprache vom naechsten langen nehmen.
+                lookahead = next(
+                    (raw[j] for j in range(i + 1, len(fragments))
+                     if len(fragments[j]) >= _SHORT_FRAGMENT_CHARS),
+                    raw[i],
+                )
+                langs.append(lookahead)
+
+    segments: list[tuple[str, str]] = []
     current = ""
-    for frag in fragments:
+    current_lang = ""
+    for frag, lang in zip(fragments, langs):
+        if lang == "de":
+            frag = apply_anglicism_lexicon(frag)
         if not current:
-            current = frag
+            current, current_lang = frag, lang
+        elif lang != current_lang:
+            segments.append((current, current_lang))
+            current, current_lang = frag, lang
         elif len(current) < min_chars or len(current) + 1 + len(frag) <= target_chars:
             current = f"{current} {frag}"
         else:
-            chunks.append(current)
-            current = frag
+            segments.append((current, current_lang))
+            current, current_lang = frag, lang
     if current.strip():
-        chunks.append(current.strip())
-    return chunks
+        segments.append((current.strip(), current_lang or "de"))
+    return segments
+
+
+def split_into_chunks(
+    text: str,
+    target_chars: int = DEFAULT_TARGET_CHARS,
+    min_chars: int = DEFAULT_MIN_CHARS,
+    max_chars: int = DEFAULT_MAX_CHARS,
+) -> list[str]:
+    """Nur die Chunk-Texte (kompatibel zu frueheren Aufrufern): einsprachig DE.
+
+    Fragmente werden zu Chunks zusammengefuegt, bis ``target_chars`` erreicht
+    ist (mindestens ``min_chars`` pro Chunk, sofern es Folgetext gibt).
+    """
+    return [
+        chunk
+        for chunk, _lang in split_into_segments(
+            text,
+            language_mode="de",
+            target_chars=target_chars,
+            min_chars=min_chars,
+            max_chars=max_chars,
+        )
+    ]
 
 
 def stream_speech(
-    text_chunks: Iterable[str],
-    synthesize: Callable[[str], bytes],
+    segments: Iterable[Any],
+    synthesize: Callable[[Any], bytes],
     play_chunk: Callable[[bytes], object],
     cancelled: threading.Event,
     on_first_audio: Callable[[], None] | None = None,
@@ -162,10 +235,10 @@ def stream_speech(
 
     def producer() -> None:
         try:
-            for text in text_chunks:
+            for segment in segments:
                 if cancelled.is_set():
                     break
-                wav = synthesize(text)
+                wav = synthesize(segment)
                 if not _put(wav):
                     break
         except BaseException as exc:  # noqa: BLE001 - wird im Consumer ausgewertet

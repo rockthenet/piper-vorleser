@@ -130,6 +130,107 @@ class TestChunking(unittest.TestCase):
         self.assertEqual(" ".join(chunks).split(), text.split())
 
 
+class TestSegmentRouting(unittest.TestCase):
+    def test_english_sentence_gets_en_segment(self) -> None:
+        from language import detect_language
+        from streaming import split_into_segments
+
+        text = (
+            "Wir besprechen heute den Stand des Projekts und die nächsten Schritte. "
+            "This part is completely in English and should be read by the English voice. "
+            "Danach geht es auf Deutsch weiter mit dem Ausblick auf nächste Woche."
+        )
+        segments = split_into_segments(text, "auto", detect_language)
+        langs = {lang for _chunk, lang in segments}
+        self.assertEqual(langs, {"de", "en"})
+        en_text = " ".join(t for t, lang in segments if lang == "en")
+        self.assertIn("English voice", en_text)
+        # Kein Wort verloren (das Lexikon greift in diesem Beispiel nicht).
+        self.assertEqual(" ".join(t for t, _l in segments).split(), text.split())
+
+    def test_forced_mode_overrides_detection(self) -> None:
+        from language import detect_language
+        from streaming import split_into_segments
+
+        segments = split_into_segments(
+            "This is English text here now, please read it.", "de", detect_language
+        )
+        self.assertTrue(all(lang == "de" for _t, lang in segments))
+
+    def test_short_fragment_inherits_surrounding_language(self) -> None:
+        from language import detect_language
+        from streaming import split_into_segments
+
+        text = (
+            "Das ist ein langer deutscher Vorspann mit vielen Wörtern "
+            "und allem, was zum Projekt dazugehört. "
+            "Thank you very much. "
+            "Und danach geht der deutsche Text einfach wie bisher weiter."
+        )
+        segments = split_into_segments(text, "auto", detect_language)
+        thank_you = [lang for t, lang in segments if "Thank you" in t]
+        self.assertEqual(thank_you, ["de"])
+
+    def test_pure_english_text_all_en(self) -> None:
+        from language import detect_language
+        from streaming import split_into_segments
+
+        text = (
+            "The quick brown fox jumps over the lazy dog and runs "
+            "through the forest while the sun is shining brightly. "
+            "It does not stop until it reaches the river bank far away."
+        )
+        segments = split_into_segments(text, "auto", detect_language)
+        self.assertTrue(all(lang == "en" for _t, lang in segments))
+
+    def test_anglicism_rewritten_in_de_but_not_en(self) -> None:
+        from language import detect_language
+        from streaming import split_into_segments
+
+        de = split_into_segments(
+            "Die Deadline für das Upgrade ist heute, danach machen wir das Update.",
+            "de",
+            detect_language,
+        )
+        de_text = " ".join(t for t, _l in de)
+        self.assertIn("Dedlein", de_text)
+        self.assertIn("Appgreid", de_text)
+        self.assertNotIn("Deadline", de_text)
+
+        en = split_into_segments(
+            "Please update the deadline and upgrade the whole system today.",
+            "en",
+            detect_language,
+        )
+        en_text = " ".join(t for t, _l in en)
+        self.assertIn("deadline", en_text)
+        self.assertNotIn("Dedlein", en_text)
+
+
+class TestAnglicisms(unittest.TestCase):
+    def test_basic_and_capitalization(self) -> None:
+        from pronunciation import apply_anglicism_lexicon
+
+        self.assertEqual(
+            apply_anglicism_lexicon("Die Deadline und das Upgrade sind da."),
+            "Die Dedlein und das Appgreid sind da.",
+        )
+
+    def test_plural_s(self) -> None:
+        from pronunciation import apply_anglicism_lexicon
+
+        self.assertEqual(
+            apply_anglicism_lexicon("Deadlines, Upgrades und Blogs"),
+            "Dedleins, Appgreids und Bloggs",
+        )
+
+    def test_no_false_positives(self) -> None:
+        from pronunciation import apply_anglicism_lexicon
+
+        text = "Der Download startet und das Team ist online."
+        self.assertEqual(apply_anglicism_lexicon(text), text)
+
+
 class TestStreaming(unittest.TestCase):
     def test_order_and_first_chunk_before_last_synthesis(self) -> None:
         import threading

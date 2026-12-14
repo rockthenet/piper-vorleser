@@ -17,7 +17,7 @@ from hotkeys_win import GlobalHotkeyManager
 from language import detect_language
 from paths import models_dir
 from selection import capture_selection
-from streaming import split_into_chunks, stream_speech
+from streaming import split_into_segments, stream_speech
 from tts_engine import TTSEngine
 from updater import latest_release, prepare_update, update_available
 
@@ -140,19 +140,24 @@ class AppController:
         if len(text) > self.settings.max_chars:
             text = text[: int(self.settings.max_chars)] + " …"
 
-        lang = detect_language(text, self.settings.language_mode)
-        if not self.tts.has(lang):
+        # Code-Switching: Jeder Satz bekommt seine eigene Sprache, statt den
+        # ganzen Text mit einer Stimme zu lesen. Englische Saetze in einem
+        # deutschen Text landen so bei der EN-Stimme (und umgekehrt).
+        segments = split_into_segments(
+            text, self.settings.language_mode, detect_language
+        )
+        if not (self.tts.has("de") or self.tts.has("en")):
             with self._state_lock:
                 self._set_active(False)
-            self.gui.toast(f"Keine {lang.upper()}-Stimme geladen")
+            self.gui.toast("Keine Stimme geladen")
             return
 
-        chunks = split_into_chunks(text)
+        langs = sorted({lang for _chunk, lang in segments})
         log.info(
-            "Vorlesen: Sprache=%s, %d Zeichen, %d Chunks (Streaming)",
-            lang,
+            "Vorlesen: %d Zeichen, %d Chunks (Streaming, Sprache: %s)",
             len(text),
-            len(chunks),
+            len(segments),
+            "/".join(x.upper() for x in langs),
         )
         if self.settings.show_overlay:
             self.gui.loading(
@@ -167,21 +172,24 @@ class AppController:
             generation = self._generation
         threading.Thread(
             target=self._speak_worker,
-            args=(chunks, lang, cancelled, generation),
+            args=(segments, cancelled, generation),
             name="speak",
             daemon=True,
         ).start()
 
     def _speak_worker(
         self,
-        chunks: list[str],
-        lang: str,
+        segments: list[tuple[str, str]],
         cancelled: threading.Event,
         generation: int,
     ) -> None:
         assert self.gui is not None
         speed = self.settings.speed
         volume = self.settings.volume
+        langs_label = "/".join(
+            sorted({lang.upper() for _chunk, lang in segments})
+        )
+        fallback_warned = False
 
         def _is_current() -> bool:
             with self._state_lock:
@@ -190,21 +198,38 @@ class AppController:
         def _first_audio() -> None:
             if _is_current() and self.settings.show_overlay:
                 self.gui.playing(
-                    f"Vorlesen · {lang.upper()} · {speed:.2f}x · "
+                    f"Vorlesen · {langs_label} · {speed:.2f}x · "
                     f"{int(volume * 100)}%"
                 )
+
+        def _synthesize(segment: tuple[str, str]) -> bytes:
+            nonlocal fallback_warned
+            chunk, lang = segment
+            if not self.tts.has(lang):
+                # Gewuenschte Stimme fehlt – lieber mit der anderen lesen
+                # als abzubrechen (z. B. EN-Satz ohne geladene EN-Stimme).
+                lang = "de" if self.tts.has("de") else "en"
+                if not fallback_warned:
+                    fallback_warned = True
+                    log.warning(
+                        "Stimme fuer Segment-Sprache fehlt – Fallback auf %s",
+                        lang.upper(),
+                    )
+            return self.tts.synthesize(chunk, lang, speed, volume)
 
         try:
             # Producer synthetisiert im Hintergrund voraus, Consumer spielt
             # ab dem ersten Chunk – der Rest wird parallel nachproduziert.
             played = stream_speech(
-                chunks,
-                lambda chunk: self.tts.synthesize(chunk, lang, speed, volume),
+                segments,
+                _synthesize,
                 self.audio.play_blocking,
                 cancelled,
                 on_first_audio=_first_audio,
             )
-            log.info("Vorlesen beendet: %d/%d Chunks gespielt", played, len(chunks))
+            log.info(
+                "Vorlesen beendet: %d/%d Chunks gespielt", played, len(segments)
+            )
         except Exception as exc:
             log.exception("Synthese/Wiedergabe fehlgeschlagen")
             if _is_current():

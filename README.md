@@ -10,6 +10,8 @@ Markierten Text kopieren, Hotkey drücken, Stimme geht los. Kein Fenster, kein B
 
 **Streaming bei langen Texten:** Der Text wird in Satz-Chunks geschnitten (~240 Zeichen). Abgespielt wird, sobald der erste Chunk synthetisiert ist – die folgenden Chunks produziert Piper parallel zur Wiedergabe nach (Producer/Consumer-Pipeline, `src/streaming.py`). Die Stimme setzt also nach ~1–2 s ein, statt erst nach der Synthese des kompletten Textes. Stopp geht jederzeit, auch mitten im Text.
 
+**Code-Switching DE/EN:** Die Sprache wird pro Satz erkannt, nicht mehr für den ganzen Text. Gepackt wird nur innerhalb einer Sprache – ein englischer Satz in einem deutschen Text wird mit der EN-Stimme gelesen (und umgekehrt), kurze Einsprengsel erben die Umgebungs-Sprache. Für Anglizismen in deutschen Sätzen gibt es ein kleines Aussprache-Lexikon (`src/pronunciation.py`, z. B. „Deadline“ → „Dedlein“, „Upgrade“ → „Appgreid“), das die englische Aussprache mit der deutschen Stimme nachbildet. Bei `language_mode=de/en` bleibt alles bei einer Sprache.
+
 > Aktuell Windows-only (wegen Tray-Hotkeys und `winsound`). Die Architektur ist so gebaut, dass spaeter eine echte Windows-GUI / ein Bedienfeld ergaenzt werden kann; das Einstellungsfenster ist bereits ein erster Schritt.
 
 ## Schnellstart – welche Datei starten?
@@ -164,8 +166,10 @@ src/
   selection.py   Zwischenablage-Sentinel + simuliertes Strg+C
   language.py    langid + DE/EN-Heuristik als Fallback
   tts_engine.py  PiperVoice + SynthesisConfig, zwei Modelle im RAM
-  streaming.py   Satz-Chunks (~240 Zeichen) + Producer/Consumer-Pipeline
+  streaming.py   Satz-Chunks (~240 Zeichen) mit Sprache pro Segment
+                 (DE/EN-Code-Switching) + Producer/Consumer-Pipeline
                  (synthetisieren und abspielen laufen parallel, Abbruch-Token)
+  pronunciation.py Anglizismen-Lexikon fuer deutsche Saetze (Deadline -> Dedlein …)
   audio.py       winsound synchron pro Chunk (blockiert bis Chunk-Ende),
                  Stopp jederzeit via SND_PURGE aus anderem Thread
   gui.py         Tk in einem Thread: Overlay-Pille, Toast, Einstellungen
