@@ -8,6 +8,8 @@ Ein schlankes Windows-Tray-Tool nach dem Vorbild von [Handy](https://github.com/
 
 Markierten Text kopieren, Hotkey drücken, Stimme geht los. Kein Fenster, kein Browser, alles lokal. Die Sprachausgabe kommt von [Piper](https://github.com/OHF-Voice/piper1-gpl), zwei Stimmen (DE + EN) bleiben dauerhaft im RAM – deshalb gibt es beim Vorlesen keine Ladezeit.
 
+**Streaming bei langen Texten:** Der Text wird in Satz-Chunks geschnitten (~240 Zeichen). Abgespielt wird, sobald der erste Chunk synthetisiert ist – die folgenden Chunks produziert Piper parallel zur Wiedergabe nach (Producer/Consumer-Pipeline, `src/streaming.py`). Die Stimme setzt also nach ~1–2 s ein, statt erst nach der Synthese des kompletten Textes. Stopp geht jederzeit, auch mitten im Text.
+
 > Aktuell Windows-only (wegen Tray-Hotkeys und `winsound`). Die Architektur ist so gebaut, dass spaeter eine echte Windows-GUI / ein Bedienfeld ergaenzt werden kann; das Einstellungsfenster ist bereits ein erster Schritt.
 
 ## Schnellstart – welche Datei starten?
@@ -96,7 +98,7 @@ In `%APPDATA%\PiperTray\config.json` (oder ueber das Fenster):
 | `autostart` | `false` | Registry-Eintrag unter `HKCU\...\Run` |
 | `show_overlay` | `true` | Pille waehrend der Wiedergabe |
 | `clipboard_delay` | `0.15` | Wartezeit nach dem simulierten Strg+C |
-| `max_chars` | `4000` | Maximale Zeichen pro Aufruf |
+| `max_chars` | `20000` | Maximale Zeichen pro Aufruf (darüber wird abgeschnitten) – dank Streaming auch bei langen Texten sofort startklar, RAM bleibt klein |
 
 Die beiden Hotkey-Felder im Einstellungsfenster muss man nicht mehr von Hand
 tippen: **ins Feld klicken, gewünschte Tastenkombination drücken** – das Tool
@@ -153,7 +155,10 @@ src/
   selection.py   Zwischenablage-Sentinel + simuliertes Strg+C
   language.py    langid + DE/EN-Heuristik als Fallback
   tts_engine.py  PiperVoice + SynthesisConfig, zwei Modelle im RAM
-  audio.py       winsound (SND_MEMORY | SND_ASYNC), Stopp via SND_PURGE
+  streaming.py   Satz-Chunks (~240 Zeichen) + Producer/Consumer-Pipeline
+                 (synthetisieren und abspielen laufen parallel, Abbruch-Token)
+  audio.py       winsound synchron pro Chunk (blockiert bis Chunk-Ende),
+                 Stopp jederzeit via SND_PURGE aus anderem Thread
   gui.py         Tk in einem Thread: Overlay-Pille, Toast, Einstellungen
   tray_app.py    pystray-Icon und Menue
   config.py      JSON-Einstellungen
@@ -180,6 +185,6 @@ simuliert – also nicht während anderer Arbeit starten):
 ## Bekannte Grenzen
 
 - Sehr kurze Auswahl (unter ~8 Zeichen) wird per Heuristik eingeordnet; bei Bedarf `language_mode` feststellen.
-- `winsound` kennt keine Wiedergabe-Ende-Benachrichtigung; das Ende wird aus der WAV-Laufzeit berechnet (mit 0,25 s Puffer).
+- Pro Chunk gibt es einen kurzen `winsound`-Stopp/Start; an Satz-Chunk-Grenzen (≈15 s) kann eine winzige Pause entstehen. Bewusst in Kauf genommen – dafür startet auch ein 20.000-Zeichen-Text nach dem ersten Chunk statt nach der Gesamtsynthese. (Früher: eine Gesamt-WAV + Timer-Schätzung des Endes.)
 - Hotkeys funktionieren in Programmen mit Administratorrechten nur, wenn auch dieses Tool als Admin startet.
 - Die Wiedergabe wird bei jedem neuen Vorlesen ersetzt (keine Warteschlange).

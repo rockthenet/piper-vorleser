@@ -77,6 +77,149 @@ class TestUpdater(unittest.TestCase):
         self.assertEqual(release_asset(release)["name"], "PiperTray-v0.04.zip")
 
 
+class TestChunking(unittest.TestCase):
+    def test_short_text_single_chunk(self) -> None:
+        from streaming import split_into_chunks
+
+        self.assertEqual(split_into_chunks("Guten Tag zusammen."), ["Guten Tag zusammen."])
+
+    def test_empty(self) -> None:
+        from streaming import split_into_chunks
+
+        self.assertEqual(split_into_chunks(""), [])
+        self.assertEqual(split_into_chunks("   \n\n  "), [])
+
+    def test_long_text_no_word_loss_and_bounded(self) -> None:
+        from streaming import split_into_chunks
+
+        text = " ".join(
+            "Das ist ein langer deutscher Satz mit einer gewissen Länge."
+            for _ in range(30)
+        )
+        chunks = split_into_chunks(text)
+        self.assertGreater(len(chunks), 3)
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk), 400)
+        self.assertEqual(" ".join(chunks).split(), text.split())
+
+    def test_chunks_end_at_sentence_boundaries(self) -> None:
+        from streaming import split_into_chunks
+
+        text = " ".join(
+            f"Satz Nummer {i} ist hier zu Ende." for i in range(20)
+        )
+        for chunk in split_into_chunks(text):
+            self.assertTrue(chunk.endswith("."), chunk)
+
+    def test_abbreviation_not_a_boundary(self) -> None:
+        from streaming import split_into_chunks
+
+        text = " ".join("Das gilt z. B. fuer alle Fälle hier." for _ in range(12))
+        for chunk in split_into_chunks(text):
+            self.assertFalse(chunk.endswith(" z."), chunk)
+            self.assertFalse(chunk.endswith(" B."), chunk)
+
+    def test_overlong_sentence_without_punctuation(self) -> None:
+        from streaming import split_into_chunks
+
+        text = " ".join(["wort"] * 300)
+        chunks = split_into_chunks(text)
+        self.assertGreater(len(chunks), 1)
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk), 400)
+        self.assertEqual(" ".join(chunks).split(), text.split())
+
+
+class TestStreaming(unittest.TestCase):
+    def test_order_and_first_chunk_before_last_synthesis(self) -> None:
+        import threading
+
+        from streaming import stream_speech
+
+        events: list[str] = []
+        lock = threading.Lock()
+
+        def synth(text: str) -> bytes:
+            with lock:
+                events.append(f"synth:{text}")
+            return text.encode()
+
+        def play(wav: bytes) -> None:
+            with lock:
+                events.append(f"play:{wav.decode()}")
+
+        first = []
+        played = stream_speech(
+            [str(i) for i in range(6)],
+            synth,
+            play,
+            threading.Event(),
+            on_first_audio=lambda: first.append(True),
+        )
+        self.assertEqual(played, 6)
+        self.assertEqual(first, [True])  # genau einmal
+        plays = [e for e in events if e.startswith("play:")]
+        self.assertEqual(plays, [f"play:{i}" for i in range(6)])
+        # Streaming-Beweis: Chunk 0 wird gespielt, bevor Chunk 5 synthetisiert ist.
+        self.assertLess(events.index("play:0"), events.index("synth:5"))
+
+    def test_cancel_stops_playback(self) -> None:
+        import threading
+
+        from streaming import stream_speech
+
+        cancelled = threading.Event()
+        played: list[bytes] = []
+
+        def play(wav: bytes) -> None:
+            played.append(wav)
+            cancelled.set()  # Stopp waehrend der Wiedergabe simulieren
+
+        result = stream_speech(
+            [str(i) for i in range(10)],
+            lambda t: t.encode(),
+            play,
+            cancelled,
+        )
+        self.assertEqual(result, 1)
+        self.assertEqual(played, [b"0"])
+
+    def test_synth_error_propagates_after_played_chunks(self) -> None:
+        import threading
+
+        from streaming import stream_speech
+
+        played: list[bytes] = []
+
+        def synth(text: str) -> bytes:
+            if text == "1":
+                raise RuntimeError("boom")
+            return text.encode()
+
+        with self.assertRaises(RuntimeError):
+            stream_speech(
+                ["0", "1", "2"],
+                synth,
+                lambda wav: played.append(wav),
+                threading.Event(),
+            )
+        self.assertEqual(played, [b"0"])
+
+    def test_play_error_during_cancel_is_swallowed(self) -> None:
+        import threading
+
+        from streaming import stream_speech
+
+        cancelled = threading.Event()
+
+        def play(wav: bytes) -> None:
+            cancelled.set()  # z. B. SND_PURGE beim Stoppen
+            raise RuntimeError("Failed to play sound")
+
+        result = stream_speech(["0", "1"], lambda t: t.encode(), play, cancelled)
+        self.assertEqual(result, 0)
+
+
 class TestAudio(unittest.TestCase):
     def test_wav_duration(self) -> None:
         from audio import wav_duration

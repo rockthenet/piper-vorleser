@@ -1,9 +1,13 @@
 """WAV-Wiedergabe ueber die Windows-Sound-API (stdlib, keine Extra-Abhaengigkeit).
 
-Hinweis: winsound unterstuetzt SND_MEMORY nicht zusammen mit SND_ASYNC
-("Cannot play asynchronously from memory"). Deshalb wird das WAV in eine
-temporaere Datei geschrieben und asynchron daraus abgespielt. Die Datei wird
-beim Stopp bzw. nach Ende der Wiedergabe geloescht.
+Streaming: ``play_blocking`` spielt einen Chunk synchron (Aufruf kehrt erst
+nach dem letzten Sample zurueck) – die Pipeline in ``streaming.py`` stellt
+damit den naechsten Chunk ohne Timer-/Dauerschaetzung direkt im Anschluss
+bereit. Stoppen aus einem anderen Thread geht jederzeit per ``SND_PURGE``.
+
+Hinweis: ``winsound`` unterstuetzt ``SND_MEMORY`` nicht zusammen mit
+``SND_ASYNC`` – deshalb wird das WAV in eine (chunk-eindeutige) temporaere
+Datei geschrieben und aus der Datei gespielt.
 """
 
 from __future__ import annotations
@@ -36,29 +40,40 @@ def wav_duration(data: bytes) -> float:
 
 class AudioPlayer:
     def __init__(self) -> None:
-        self._current: Path | None = None
+        self._counter = 0
+        self._counter_lock = threading.Lock()
 
-    def play(self, wav_data: bytes) -> float:
-        self.stop()
+    def play_blocking(self, wav_data: bytes) -> float:
+        """Spielt einen Chunk und wartet, bis er zu Ende ist (oder gestoppt wird).
+
+        Gibt die Dauer des Chunks zurueck. Wirft bei Wiedergabefehlern –
+        der Abbruch per ``stop()`` aus einem anderen Thread zaehlt nicht als
+        Fehler des Aufrufers (``streaming.py`` blendet ihn bei gesetztem
+        Cancel-Event aus).
+        """
         duration = wav_duration(wav_data)
         if winsound is None:
             log.warning("Keine Windows-Sound-API verfuegbar – Wiedergabe simuliert")
             return duration
 
+        with self._counter_lock:
+            self._counter += 1
+            number = self._counter
         path = Path(tempfile.gettempdir()) / (
-            f"piper_tray_{os.getpid()}_{threading.get_ident()}.wav"
+            f"piper_tray_{os.getpid()}_{threading.get_ident()}_{number}.wav"
         )
         try:
             path.write_bytes(wav_data)
-            winsound.PlaySound(
-                str(path), winsound.SND_FILENAME | winsound.SND_ASYNC
-            )
-        except Exception:
-            log.exception("PlaySound fehlgeschlagen")
+            # Synchron: blockiert bis zum Chunk-Ende. stop() (SND_PURGE aus
+            # einem anderen Thread) beendet die Wiedergabe sofort.
+            winsound.PlaySound(str(path), winsound.SND_FILENAME)
+        finally:
             self._remove_file(path)
-            return 0.0
-        self._current = path
         return duration
+
+    def play(self, wav_data: bytes) -> float:
+        """Kompatibilitaet: spielt einen Chunk blockierend (s. play_blocking)."""
+        return self.play_blocking(wav_data)
 
     def stop(self) -> None:
         if winsound is not None:
@@ -66,9 +81,8 @@ class AudioPlayer:
                 winsound.PlaySound(None, winsound.SND_PURGE)
             except Exception:
                 log.debug("SND_PURGE fehlgeschlagen", exc_info=True)
-        if self._current is not None:
-            self._remove_file(self._current)
-            self._current = None
+        # Die Temp-Datei des laufenden Chunks loescht play_blocking selbst,
+        # sobald PlaySound nach dem Purge zurueckkehrt.
 
     @staticmethod
     def _remove_file(path: Path) -> None:

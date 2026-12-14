@@ -20,7 +20,9 @@ DEFAULTS: Dict[str, Any] = {
     "autostart": False,
     "show_overlay": True,
     "clipboard_delay": 0.15,
-    "max_chars": 4000,
+    # Dank Streaming (streaming.py) darf das gross sein: RAM bleibt durch die
+    # begrenzte Chunk-Queue klein, der Start erfolgt nach dem ersten Chunk.
+    "max_chars": 20000,
 }
 
 
@@ -36,7 +38,7 @@ class Settings:
     autostart: bool = False
     show_overlay: bool = True
     clipboard_delay: float = 0.15
-    max_chars: int = 4000
+    max_chars: int = 20000
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Settings":
@@ -50,7 +52,7 @@ class Settings:
         clean["clipboard_delay"] = _clamped_float(
             clean.get("clipboard_delay"), 0.02, 1.0, 0.15
         )
-        clean["max_chars"] = int(_clamped_float(clean.get("max_chars"), 100, 20000, 4000))
+        clean["max_chars"] = int(_clamped_float(clean.get("max_chars"), 100, 20000, 20000))
         clean["language_mode"] = str(clean.get("language_mode", "auto")).lower()
         if clean["language_mode"] not in ("auto", "de", "en"):
             clean["language_mode"] = "auto"

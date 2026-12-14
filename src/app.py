@@ -17,6 +17,7 @@ from hotkeys_win import GlobalHotkeyManager
 from language import detect_language
 from paths import models_dir
 from selection import capture_selection
+from streaming import split_into_chunks, stream_speech
 from tts_engine import TTSEngine
 from updater import latest_release, prepare_update, update_available
 
@@ -39,7 +40,12 @@ class AppController:
 
         self._state_lock = threading.RLock()
         self._active = False  # Synthese oder Wiedergabe laeuft
-        self._end_timer: threading.Timer | None = None
+        # Sitzungs-Token fuer Streaming: Jeder Stopp/Start erhoeht die
+        # Generation, sodass alte Worker (Producer) keine Chunks mehr in eine
+        # neue Sitzung mischen koennen. _cancel signalisiert dem Worker Abbruch.
+        self._generation = 0
+        self._cancel = threading.Event()
+        self._cancel.set()  # keine Sitzung aktiv
 
     # ------------------------------------------------------------------ Start
 
@@ -122,6 +128,9 @@ class AppController:
             self._set_active(True)
 
         text = capture_selection(self.settings.clipboard_delay)
+        with self._state_lock:
+            if not self._active:
+                return  # waehrend des Erfassens gestoppt worden
         if not text:
             with self._state_lock:
                 self._set_active(False)
@@ -138,66 +147,77 @@ class AppController:
             self.gui.toast(f"Keine {lang.upper()}-Stimme geladen")
             return
 
-        log.info("Vorlesen: Sprache=%s, %d Zeichen", lang, len(text))
+        chunks = split_into_chunks(text)
+        log.info(
+            "Vorlesen: Sprache=%s, %d Zeichen, %d Chunks (Streaming)",
+            lang,
+            len(text),
+            len(chunks),
+        )
         if self.settings.show_overlay:
             self.gui.loading(
                 f"Bereite vor · {self.settings.speed:.2f}x · "
                 f"{int(self.settings.volume * 100)}%"
             )
 
+        cancelled = threading.Event()
+        with self._state_lock:
+            self._cancel = cancelled
+            self._generation += 1
+            generation = self._generation
         threading.Thread(
-            target=self._speak_worker, args=(text, lang), name="speak", daemon=True
+            target=self._speak_worker,
+            args=(chunks, lang, cancelled, generation),
+            name="speak",
+            daemon=True,
         ).start()
 
-    def _speak_worker(self, text: str, lang: str) -> None:
+    def _speak_worker(
+        self,
+        chunks: list[str],
+        lang: str,
+        cancelled: threading.Event,
+        generation: int,
+    ) -> None:
         assert self.gui is not None
-        try:
-            wav = self.tts.synthesize(
-                text, lang, self.settings.speed, self.settings.volume
-            )
-        except Exception as exc:
-            log.exception("Synthese fehlgeschlagen")
+        speed = self.settings.speed
+        volume = self.settings.volume
+
+        def _is_current() -> bool:
             with self._state_lock:
-                self._set_active(False)
-            self.gui.hide()
-            self.gui.toast(f"Sprachfehler: {exc}")
-            return
+                return generation == self._generation and not cancelled.is_set()
 
-        with self._state_lock:
-            if not self._active:
-                return  # inzwischen gestoppt worden
-
-        if self.settings.show_overlay:
-            self.gui.playing(
-                f"Vorlesen · {lang.upper()} · {self.settings.speed:.2f}x · "
-                f"{int(self.settings.volume * 100)}%"
-            )
-
-        try:
-            duration = self.audio.play(wav)
-            with self._state_lock:
-                if not self._active:
-                    self.audio.stop()
-                    return
-                if self._end_timer is not None:
-                    self._end_timer.cancel()
-                self._end_timer = threading.Timer(
-                    max(0.1, duration) + 0.25, self._playback_finished
+        def _first_audio() -> None:
+            if _is_current() and self.settings.show_overlay:
+                self.gui.playing(
+                    f"Vorlesen · {lang.upper()} · {speed:.2f}x · "
+                    f"{int(volume * 100)}%"
                 )
-                self._end_timer.start()
-            log.info("Wiedergabe gestartet (%.1f s)", duration)
-        except Exception:
-            log.exception("Wiedergabe fehlgeschlagen")
-            with self._state_lock:
-                self._set_active(False)
-            self.gui.hide()
 
-    def _playback_finished(self) -> None:
+        try:
+            # Producer synthetisiert im Hintergrund voraus, Consumer spielt
+            # ab dem ersten Chunk – der Rest wird parallel nachproduziert.
+            played = stream_speech(
+                chunks,
+                lambda chunk: self.tts.synthesize(chunk, lang, speed, volume),
+                self.audio.play_blocking,
+                cancelled,
+                on_first_audio=_first_audio,
+            )
+            log.info("Vorlesen beendet: %d/%d Chunks gespielt", played, len(chunks))
+        except Exception as exc:
+            log.exception("Synthese/Wiedergabe fehlgeschlagen")
+            if _is_current():
+                self.gui.toast(f"Sprachfehler: {exc}")
+
+        # Sitzung nur abschliessen, wenn es noch unsere ist (kein Stopp/Neustart
+        # dazwischen) – sonst frisst ein alter Worker die neue Sitzung.
         with self._state_lock:
-            self._end_timer = None
-            self.audio.stop()
-            self._set_active(False)
-        if self.gui is not None:
+            is_current = generation == self._generation
+            if is_current:
+                self._generation += 1
+                self._set_active(False)
+        if is_current:
             self.gui.hide()
 
     def stop(self, *_args: Any) -> None:
@@ -207,9 +227,11 @@ class AppController:
             self.gui.hide()
 
     def _stop_locked(self) -> None:
-        if self._end_timer is not None:
-            self._end_timer.cancel()
-            self._end_timer = None
+        # Generation erhoehen + Cancel setzen, *bevor* gepurgt wird: Der alte
+        # Worker darf danach weder weitere Chunks spielen noch die (evtl.
+        # sofort neue) Sitzung abschliessen/toasten.
+        self._generation += 1
+        self._cancel.set()
         self.audio.stop()
         self._set_active(False)
 
