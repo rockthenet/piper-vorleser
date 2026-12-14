@@ -103,6 +103,50 @@ VOICE_CATALOG: Dict[str, Dict[str, str]] = {
         "engine": "piper", "lang": "en", "label": "Lessac – männlich (Forschungslizenz!)",
         "license": "MIT / Blizzard research-only", "quality": "medium",
     },
+    # ---------------------------- Englisch (Kokoro) --------------------------
+    # Standard-Bundle Kokoro-82M v1.0 (ONNX-Export von onnx-community):
+    # gleiches Format wie die DE-Finetunes oben (model.onnx + Voice-.bin),
+    # wird beim ersten Laden einmalig heruntergeladen (~330 MB).
+    "kokoro-af-heart": {
+        "engine": "kokoro", "lang": "en", "label": "Kokoro Heart – weiblich, natürlich (US)",
+        "license": "Apache 2.0", "quality": "kokoro",
+        "base": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/",
+        "files": "onnx/model.onnx|voices/af_heart.bin",
+        "voice": "af_heart", "kokoro_lang": "en-us",
+        "model": "model.onnx",
+    },
+    "kokoro-af-bella": {
+        "engine": "kokoro", "lang": "en", "label": "Kokoro Bella – weiblich, expressiv (US)",
+        "license": "Apache 2.0", "quality": "kokoro",
+        "base": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/",
+        "files": "onnx/model.onnx|voices/af_bella.bin",
+        "voice": "af_bella", "kokoro_lang": "en-us",
+        "model": "model.onnx",
+    },
+    "kokoro-am-adam": {
+        "engine": "kokoro", "lang": "en", "label": "Kokoro Adam – männlich, klar (US)",
+        "license": "Apache 2.0", "quality": "kokoro",
+        "base": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/",
+        "files": "onnx/model.onnx|voices/am_adam.bin",
+        "voice": "am_adam", "kokoro_lang": "en-us",
+        "model": "model.onnx",
+    },
+    "kokoro-bf-emma": {
+        "engine": "kokoro", "lang": "en", "label": "Kokoro Emma – weiblich (GB)",
+        "license": "Apache 2.0", "quality": "kokoro",
+        "base": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/",
+        "files": "onnx/model.onnx|voices/bf_emma.bin",
+        "voice": "bf_emma", "kokoro_lang": "en-gb",
+        "model": "model.onnx",
+    },
+    "kokoro-bm-george": {
+        "engine": "kokoro", "lang": "en", "label": "Kokoro George – männlich (GB)",
+        "license": "Apache 2.0", "quality": "kokoro",
+        "base": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/",
+        "files": "onnx/model.onnx|voices/bm_george.bin",
+        "voice": "bm_george", "kokoro_lang": "en-gb",
+        "model": "model.onnx",
+    },
 }
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import threading
 import wave
 from pathlib import Path
@@ -18,6 +19,17 @@ try:  # piper-tts >= 1.9
     from piper_tts import PiperVoice, SynthesisConfig  # type: ignore
 except ImportError:  # aeltere Version
     from piper import PiperVoice, SynthesisConfig  # type: ignore
+
+
+def kokoro_thread_limit() -> int:
+    """Max. CPU-Threads fuer Kokoro – Office-Laptops sollen Luft behalten.
+
+    Kokoro ist auch mit 2-4 Threads noch 2-6x schneller als die Wiedergabe,
+    sodass die Streaming-Pipeline nie hungrig wird. Mindestens ein Kern
+    bleibt fuer Vordergrund-Apps frei.
+    """
+    cpu_count = os.cpu_count() or 4
+    return max(1, min(4, cpu_count - 1))
 
 
 class _PiperSpeaker:
@@ -49,14 +61,29 @@ class _KokoroSpeaker:
         info = voice_info(name) or {}
         target = target or kokoro_dir(directory, name)
         self.voice_name = str(info.get("voice", "df_kerstin"))
+        # Phonemizer-Sprache: explizit im Katalog (en-us/en-gb/de) oder aus
+        # der Segment-Sprache abgeleitet. Vorher war "de" hartkodiert –
+        # EN-Stimmen brauchen "en-us"/"en-gb", sonst spricht sie Deutsch.
+        lang_fallback = {"de": "de", "en": "en-us"}.get(
+            str(info.get("lang", "de")), "en-us"
+        )
+        self.lang = str(info.get("kokoro_lang", lang_fallback))
         model_file = target / kokoro_model_name(name)
         log.info(
             "Kokoro-Modellpfad: %s (vorhanden=%s)", model_file, model_file.exists()
         )
         import onnxruntime as rt
 
+        threads = kokoro_thread_limit()
+        log.info("Kokoro-Threads: %d (Office-Laptop-Deckel)", threads)
+        session_options = rt.SessionOptions()
+        session_options.intra_op_num_threads = threads
+        session_options.inter_op_num_threads = 1
+        session_options.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL
         session = rt.InferenceSession(
-            str(model_file), providers=["CPUExecutionProvider"]
+            str(model_file),
+            sess_options=session_options,
+            providers=["CPUExecutionProvider"],
         )
         vocab_path = target / "vocab.json"
         engine = Kokoro.from_session(
@@ -83,7 +110,7 @@ class _KokoroSpeaker:
             text,
             voice=self.voice_name,
             speed=max(0.5, min(2.0, float(speed))),
-            lang="de",
+            lang=self.lang,
         )
         samples = np.clip(samples * max(0.0, float(volume)), -1.0, 1.0)
         pcm = (samples * 32767).astype("<i2").tobytes()

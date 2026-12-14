@@ -111,11 +111,17 @@ erkennt sie automatisch. `Esc` bricht die Aufnahme ab. Danach auf **Speichern** 
 ### Stimmen auswählen
 Die Dropdowns listen **alle verfügbaren Stimmen** – Piper (DE: Kerstin, Thorsten,
 Thorsten High/Emotional, MLS mit 236 Sprechern, Ramona, Eva K, Karlsson, Pavoque;
-EN: Kristin, Amy, LibriTTS-R, Cori, Lessac) und optional Kokoro (Kerstin, Victoria,
-Martin). Jede Stimme lässt sich über den **laden**-Button neben dem Feld einzeln
+EN: Kristin, Amy, LibriTTS-R, Cori, Lessac) und optional Kokoro (DE: Kerstin, Victoria,
+Martin; EN: Heart, Bella, Adam, Emma, George). Jede Stimme lässt sich über den **laden**-Button neben dem Feld einzeln
 herunterladen; Piper-Modelle liegen als `.onnx`, Kokoro-Modelle in einem eigenen
 Unterordner. Die Auswahl wird beim Speichern übernommen und beim nächsten Start
 geladen.
+
+> **Empfehlung Office-Laptop:** Kokoro für DE und EN wählen — klingt
+> deutlich natürlicher als Piper, und die Kokoro-Synthese ist auf max.
+> 4 CPU-Threads gedeckelt (mindestens ein Kern bleibt frei), sodass
+> Office-Apps nebenbei nicht ausgebremst werden. Der erste Kokoro-Ladepunkt
+> zieht einmalig ~330 MB Modell herunter.
 
 > Hinweis: `en_US-lessac-medium` ist nur der Vollständigkeit halber gelistet und
 > hat eine reine Forschungs lizenz im Trainingsdatensatz – für öffentliche

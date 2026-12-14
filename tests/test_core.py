@@ -303,6 +303,49 @@ class TestSpokenText(unittest.TestCase):
         )
 
 
+class TestKokoroCatalog(unittest.TestCase):
+    def test_en_kokoro_voices_exist(self) -> None:
+        from models import voice_info, voices_for
+
+        for name in (
+            "kokoro-af-heart",
+            "kokoro-af-bella",
+            "kokoro-am-adam",
+            "kokoro-bf-emma",
+            "kokoro-bm-george",
+        ):
+            info = voice_info(name)
+            self.assertIsNotNone(info, name)
+            self.assertEqual(info["engine"], "kokoro")
+            self.assertEqual(info["lang"], "en")
+            self.assertIn(info["kokoro_lang"], ("en-us", "en-gb"))
+            self.assertTrue(info["files"].endswith(".bin"), name)
+            self.assertIn(name, voices_for("en"))
+
+    def test_has_model_en_kokoro(self) -> None:
+        import tempfile
+
+        from models import has_model, kokoro_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertFalse(has_model(root, "kokoro-af-heart"))
+            voice_dir = kokoro_dir(root, "kokoro-af-heart")
+            voice_dir.mkdir(parents=True)
+            (voice_dir / "model.onnx").write_bytes(b"x" * 2048)
+            (voice_dir / "voices.npz").write_bytes(b"x" * 2048)
+            self.assertTrue(has_model(root, "kokoro-af-heart"))
+
+    def test_thread_limit_bounds(self) -> None:
+        try:
+            from tts_engine import kokoro_thread_limit
+        except ImportError:
+            self.skipTest("piper-tts nicht installiert (lokal ohne Windows-Deps)")
+        limit = kokoro_thread_limit()
+        self.assertGreaterEqual(limit, 1)
+        self.assertLessEqual(limit, 4)
+
+
 class TestStreaming(unittest.TestCase):
     def test_order_and_first_chunk_before_last_synthesis(self) -> None:
         import threading
