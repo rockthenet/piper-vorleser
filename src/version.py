@@ -1,4 +1,4 @@
 """Versionsnummer des Tools."""
 
-VERSION = "0.06.2"
+VERSION = "0.07"
 APP_VERSION = f"v{VERSION}"
